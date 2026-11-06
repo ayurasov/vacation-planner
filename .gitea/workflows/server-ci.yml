@@ -317,9 +317,9 @@ jobs:
           curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
             "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
             | tar xz --strip-components=1
-      - name: 'Порты ephemeral-стенда: web → 18080, postgres не публикуем (5432 хоста занят)'
+      - name: 'Порты ephemeral-стенда: web → 18081 (не пересекается со smoke на 18080), postgres не публикуем'
         run: |
-          sed -i 's/"80:80"/"18080:80"/' docker-compose.yml
+          sed -i 's/"80:80"/"18081:80"/' docker-compose.yml
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
       - name: Стенд с репликой (docker-compose.replica.yml)
         run: docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl --profile full up -d --build
@@ -328,7 +328,7 @@ jobs:
           set -euo pipefail
           C="docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl"
           GW=$(ip route | awk '/default/ {print $3}')
-          BASE=http://$GW:18080
+          BASE=http://$GW:18081
           trap '$C ps; $C logs --tail 30 postgres postgres-replica basebackup server' ERR
           api() { curl -s -o /dev/null -w '%{http_code}' $BASE/api/v1/employees || true; }
           wait_api() { for i in $(seq 1 60); do [ "$(api)" = 401 ] && return 0; sleep 2; done; echo 'API не поднялся'; return 1; }
