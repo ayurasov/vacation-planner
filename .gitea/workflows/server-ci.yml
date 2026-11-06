@@ -309,7 +309,9 @@ jobs:
           grep -n -A1 'ports:' docker-compose.yml
       - name: Сборка и запуск (postgres + server + web/nginx)
         run: |
-          docker compose -p vacation-smoke down -v --remove-orphans > /dev/null 2>&1 || true   # остатки после отмены прошлого прогона
+          # --profile full и в down: без профиля compose не трогает контейнеры профилированных
+          # сервисов (web/server/backup) — стенд оставался жить и держать порт 18080
+          docker compose -p vacation-smoke --profile full down -v --remove-orphans > /dev/null 2>&1 || true
           docker compose -p vacation-smoke --profile full up -d --build
       - name: Пробы стенда
         run: |
@@ -346,7 +348,7 @@ jobs:
           echo 'Дымовой прогон стенда пройден'
       - name: Убрать стенд (раннер не одноразовый)
         if: always()
-        run: docker compose -p vacation-smoke down -v --remove-orphans
+        run: docker compose -p vacation-smoke --profile full down -v --remove-orphans
 
   replica:
     name: Реплика PostgreSQL, архив WAL и переключение
@@ -371,7 +373,7 @@ jobs:
         run: |
           set -eu
           C="docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl"
-          $C down -v --remove-orphans > /dev/null 2>&1 || true   # остатки после сбоя прошлого прогона
+          $C --profile full down -v --remove-orphans > /dev/null 2>&1 || true   # остатки после сбоя прошлого прогона
           # Скрипты репликации и pg_hba.conf монтируются биндами из дерева репозитория,
           # но workspace job-контейнера не существует на хосте, где работает docker-демон
           # (job'ам виден только /opt/srm2 — ~/ci/runner/config.yml). Бинды убираем,
@@ -443,7 +445,7 @@ jobs:
           echo 'Реплика, архив WAL и переключение проверены'
       - name: Убрать стенд (раннер не одноразовый)
         if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl down -v --remove-orphans
+        run: docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl --profile full down -v --remove-orphans
 
   deploy:
     name: 'Deploy прод-стенда + smoke'
@@ -461,8 +463,9 @@ jobs:
           curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
             "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
             | tar xz --strip-components=1
-      - name: Postgres прода не публикуем на хосте (5432 занят другим стендом, внутри сети стенда — postgres)
+      - name: 'Порты прода: web → 8080 (:80 занят стендом srm2), postgres не публикуем (5432 занят)'
         run: |
+          sed -i 's/"80:80"/"8080:80"/' docker-compose.yml
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
           ! grep -q '5432:5432' docker-compose.yml
       - name: Сборка образов и развёртывание (проект vacation-planner)
@@ -471,21 +474,22 @@ jobs:
         run: |
           # Шлюз сети job-контейнера = хост, где опубликованы порты стенда
           GW=$(ip route | awk '/default/ {print $3}')
-          echo "Прод-стенд через шлюз $GW"
+          BASE=http://$GW:8080
+          echo "Прод-стенд: $BASE"
           for i in $(seq 1 60); do
-            CODE=$(curl -s -o /dev/null -w '%{http_code}' http://$GW/api/v1/employees 2>/dev/null || true)
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/v1/employees 2>/dev/null || true)
             [ "$CODE" = "401" ] && break
             sleep 2
           done
           test "$CODE" = 401 || { echo 'API не поднялся за 120с'; docker compose -p vacation-planner logs server --tail 40; exit 1; }
-          curl -fsS http://$GW/ | grep -qi '<!DOCTYPE html>'   # SPA отдаётся
+          curl -fsS $BASE/ | grep -qi '<!DOCTYPE html>'   # SPA отдаётся
           # nginx → server → PostgreSQL: вход с неверным паролем даёт 401 problem+json
-          curl -s -o /tmp/probe.json -X POST http://$GW/api/v1/auth/login \
+          curl -s -o /tmp/probe.json -X POST $BASE/api/v1/auth/login \
             -H 'Content-Type: application/json' -d '{"login":"probe","password":"wrong"}'
           grep -q 'auth/invalid-credentials' /tmp/probe.json
           # Метрики: внутри сети стенда отдаются, через nginx наружу — нет
           docker compose -p vacation-planner exec -T server sh -c 'wget -qO- --header "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8080/metrics' | grep -q '^vp_db_up 1'
-          if curl -s http://$GW/metrics | grep -q 'vp_http_requests_total'; then
+          if curl -s $BASE/metrics | grep -q 'vp_http_requests_total'; then
             echo 'Метрики доступны снаружи через nginx'; exit 1
           fi
           echo 'Дымовой прогон прод-стенда пройден'
