@@ -1,6 +1,21 @@
-# CI vacation-planner на собственном раннере (docs/specs/07-environments-cicd.md).
-# Сервер: тесты с postgres → Клиент: сборка → Deploy прод-стенда на этом сервере + smoke.
-# Развёртывание: docker compose -p vacation-planner (том db-data сохраняется).
+# Конвейер CI монорепо на собственном раннере (docs/specs/07-environments-cicd.md).
+# Полный дубликат .github/workflows/ci.yml: server (матрица Node), load-smoke, docs,
+# web, e2e, sbom, docker, smoke, реплика PostgreSQL — плюс deploy прод-стенда на этом
+# сервере. Развёртывание: docker compose -p vacation-planner (том db-data сохраняется).
+#
+# Отличия от GitHub-версии продиктованы стендом (~/ci/README.md):
+#  - кэш раннера отключён — шаги без `cache:` в setup-node/setup-python;
+#  - job-контейнеры в сети ci_default: сервисы workflow резолвятся по имени
+#    (`postgres`), а не по localhost:порт (TEST_DATABASE_URL);
+#  - лейбл ubuntu-latest — это node:20-bookworm (python нет — ставит setup-python);
+#  - docker-зависимые job'ы идут на лейбле deploy (alpine + docker-cli через сокет
+#    сервера): код — tarball из Gitea (в alpine нет node для actions/checkout);
+#  - раннер не одноразовый: ephemeral-стенды поднимаются отдельными проектами
+#    compose (vacation-smoke, vacation-repl) и образами *:ci-*, чтобы не трогать
+#    прод (проект vacation-planner, образы *:local), и убираются (down -v);
+#  - публикация портов: хост-порт 5432 занят другим стендом, поэтому postgres
+#    не публикуется вовсе (внутри сети стенда доступен как postgres), ephemeral-стенды
+#    публикуют web на 18080, прод — на 80.
 name: CI (сервер)
 
 on:
@@ -22,8 +37,12 @@ defaults:
 
 jobs:
   server:
-    name: 'Сервер: тесты (vitest + postgres)'
+    name: 'Сервер: сборка + e2e (Node ${{ matrix.node }})'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
     services:
       postgres:
         image: postgres:17-alpine
@@ -42,6 +61,8 @@ jobs:
       JWT_SECRET: ci-secret-ci-secret-ci-secret-32ch
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with: { node-version: '${{ matrix.node }}' }
       - name: Установка зависимостей
         run: npm ci
         working-directory: server
@@ -64,6 +85,53 @@ jobs:
       - name: ESLint
         run: npm run lint
         working-directory: server
+
+  load-smoke:
+    name: 'Нагрузочный дымовой прогон с порогами'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vacation
+          POSTGRES_PASSWORD: vacation
+          POSTGRES_DB: vacation_load
+        options: >-
+          --health-cmd "pg_isready -U vacation -d vacation_load"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://vacation:vacation@postgres:5432/vacation_load
+      JWT_SECRET: load-secret-load-secret-load-secret-32ch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: 'Сервер: зависимости, миграции, данные стенда нагрузки, сборка'
+        run: |
+          npm ci
+          npx prisma migrate deploy
+          npm run db:seed:load -- --employees 300 --history 1
+          npm run build
+        working-directory: server
+      - name: 'Профиль smoke: p95 чтения ≤ 300 мс, записи ≤ 500 мс, без ошибок (docs/performance/workday-model.md)'
+        run: |
+          PORT=8097 WEB_CONCURRENCY=2 LOG_FORMAT=json node dist/main.js > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8097/healthz > /dev/null && break; sleep 1; done
+          node ../tools/load/run.mjs --url http://127.0.0.1:8097 --profile smoke --population 300 --slo --out /tmp/load.json \
+            || { tail -40 /tmp/api.log; exit 1; }
+        working-directory: server
+
+  docs:
+    name: 'Документы: таблицы сверены с кодом'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - name: 'Каталог операций, словарь данных, коды ошибок, показатели кода (gen_tables.py --check)'
+        run: |
+          pip install -q pyyaml
+          python3 tools/docs/gen_tables.py --check
 
   web:
     name: 'Клиент: линтер, тесты, сборка'
@@ -103,6 +171,8 @@ jobs:
       CI: 'true'
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
       - name: 'Сервер: зависимости, миграции, демо-данные, сборка'
         run: |
           npm ci
@@ -145,7 +215,7 @@ jobs:
           npm ci
           npm run sbom
         working-directory: web
-      - name: 'Отчёт по лицензиям (падает при copyleft/unknown)'
+      - name: Отчёт по лицензиям (падает при copyleft/unknown)
         run: node scripts/license-report.mjs
       - name: Артефакты SBOM
         uses: actions/upload-artifact@v3
@@ -154,10 +224,165 @@ jobs:
           path: sbom/*.cdx.json
           retention-days: 30
 
+  docker:
+    name: 'Docker-образы (репетиция сборки)'
+    runs-on: deploy
+    env:
+      JWT_SECRET: build-secret-build-secret-build-32ch   # compose требует секрет и при сборке
+      VP_VERSION: ci                                     # образы *:ci не трогают прод (*:local)
+    steps:
+      - name: Docker CLI и compose
+        run: apk add --no-cache docker-cli docker-cli-compose curl
+      - name: Получить код (tarball из Gitea — в образе deploy нет node для actions/checkout)
+        run: |
+          curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
+            "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
+            | tar xz --strip-components=1
+      - name: Сборка server и web
+        run: docker compose -p vacation-ci --profile full build
+
+  smoke:
+    name: 'Дымовой прогон ephemeral-стенда (vacation-smoke)'
+    runs-on: deploy
+    env:
+      JWT_SECRET: smoke-secret-smoke-secret-smoke-32ch
+      VP_VERSION: ci-smoke
+    steps:
+      - name: Docker CLI и compose
+        run: apk add --no-cache docker-cli docker-cli-compose curl jq
+      - name: Получить код (tarball из Gitea — в образе deploy нет node для actions/checkout)
+        run: |
+          curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
+            "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
+            | tar xz --strip-components=1
+      - name: 'Порты ephemeral-стенда: web → 18080, postgres не публикуем (5432 хоста занят)'
+        run: |
+          sed -i 's/"80:80"/"18080:80"/' docker-compose.yml
+          sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
+          grep -n -A1 'ports:' docker-compose.yml
+      - name: Сборка и запуск (postgres + server + web/nginx)
+        run: docker compose -p vacation-smoke --profile full up -d --build
+      - name: Пробы стенда
+        run: |
+          # Шлюз сети job-контейнера = хост, где опубликован порт 18080 стенда
+          GW=$(ip route | awk '/default/ {print $3}')
+          BASE=http://$GW:18080
+          echo "Стенд: $BASE"
+          # Ждём готовности API (server применяет миграции при старте — nginx отвечает раньше)
+          for i in $(seq 1 60); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/v1/employees 2>/dev/null || true)
+            [ "$CODE" = "401" ] && break
+            sleep 2
+          done
+          test "$CODE" = 401 || { echo 'API не поднялся за 120с'; docker compose -p vacation-smoke logs server --tail 40; exit 1; }
+          curl -fsS $BASE/ | grep -qi '<!DOCTYPE html>'   # SPA отдаётся
+          # nginx → server → PostgreSQL: вход с неверным паролем даёт 401 problem+json
+          curl -s -o /tmp/probe.json -X POST $BASE/api/v1/auth/login \
+            -H 'Content-Type: application/json' -d '{"login":"probe","password":"wrong"}'
+          grep -q 'auth/invalid-credentials' /tmp/probe.json
+          # Метрики: внутри сети стенда отдаются (сложены по всем процессам), через nginx — нет
+          docker compose -p vacation-smoke exec -T server sh -c 'wget -qO- --header "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8080/metrics' > /tmp/metrics.txt
+          grep -q '^vp_db_up 1' /tmp/metrics.txt
+          grep -q '^vp_process_count [1-9]' /tmp/metrics.txt
+          if curl -s $BASE/metrics | grep -q 'vp_http_requests_total'; then
+            echo 'Метрики доступны снаружи через nginx'; exit 1
+          fi
+          # Живые обновления через nginx: первое событие приходит сразу — поток не буферизуется
+          docker compose -p vacation-smoke exec -T server npm run db:seed:prod > /dev/null
+          TOKEN=$(curl -fsS -X POST $BASE/api/v1/auth/login -H 'Content-Type: application/json' \
+            -d '{"login":"yurasov.av","password":"j2ENXpPi"}' | jq -r .accessToken)
+          TICKET=$(curl -fsS -X POST $BASE/api/v1/events/ticket -H "Authorization: Bearer $TOKEN" | jq -r .ticket)
+          curl -sN --max-time 3 "$BASE/api/v1/events?ticket=$TICKET" > /tmp/sse.txt || true
+          grep -q '^event: hello' /tmp/sse.txt || { echo 'SSE через nginx не пришёл'; cat /tmp/sse.txt; exit 1; }
+          echo 'Дымовой прогон стенда пройден'
+      - name: Убрать стенд (раннер не одноразовый)
+        if: always()
+        run: docker compose -p vacation-smoke down -v --remove-orphans
+
+  replica:
+    name: Реплика PostgreSQL, архив WAL и переключение
+    runs-on: deploy
+    env:
+      JWT_SECRET: smoke-secret-smoke-secret-smoke-32ch
+      REPLICATION_PASSWORD: replica-secret-ci
+      VP_VERSION: ci-repl
+    steps:
+      - name: Docker CLI и compose
+        run: apk add --no-cache docker-cli docker-cli-compose curl jq
+      - name: Получить код (tarball из Gitea — в образе deploy нет node для actions/checkout)
+        run: |
+          curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
+            "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
+            | tar xz --strip-components=1
+      - name: 'Порты ephemeral-стенда: web → 18080, postgres не публикуем (5432 хоста занят)'
+        run: |
+          sed -i 's/"80:80"/"18080:80"/' docker-compose.yml
+          sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
+      - name: Стенд с репликой (docker-compose.replica.yml)
+        run: docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl --profile full up -d --build
+      - name: Репликация, архив WAL, восстановление работы после аварии основного сервера
+        run: |
+          set -euo pipefail
+          C="docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl"
+          GW=$(ip route | awk '/default/ {print $3}')
+          BASE=http://$GW:18080
+          trap '$C ps; $C logs --tail 30 postgres postgres-replica basebackup server' ERR
+          api() { curl -s -o /dev/null -w '%{http_code}' $BASE/api/v1/employees || true; }
+          wait_api() { for i in $(seq 1 60); do [ "$(api)" = 401 ] && return 0; sleep 2; done; echo 'API не поднялся'; return 1; }
+          primary() { $C exec -T postgres psql -U vacation -d vacation -Atqc "$1"; }
+          replica() { $C exec -T postgres-replica psql -U vacation -d vacation -Atqc "$1"; }
+          # until: ждать, пока команда не выведет ожидаемое (до N секунд)
+          until_eq() { for i in $(seq 1 "$1"); do [ "$(eval "$2" 2>/dev/null)" = "$3" ] && return 0; sleep 1; done; echo "не дождались: $2 = $3"; return 1; }
+          wait_api
+
+          echo '1. Реплика читает поток WAL основного сервера'
+          until_eq 60 "primary \"select state from pg_stat_replication where application_name = 'replica1'\"" streaming
+
+          echo '2. Изменения основного видны на реплике; реплика только для чтения'
+          $C exec -T server npm run db:seed:prod > /dev/null
+          N=$(primary "select count(*) from employees")
+          until_eq 15 "replica 'select count(*) from employees'" "$N"
+          if replica "insert into departments(name) values ('запись на реплику')" 2>/dev/null; then echo 'реплика приняла запись'; exit 1; fi
+
+          echo '3. Архив WAL и физическая копия'
+          primary "select pg_switch_wal()" > /dev/null
+          until_eq 30 "primary 'select archived_count > 0 and failed_count = 0 from pg_stat_archiver'" t
+          until_eq 120 "$C exec -T basebackup sh -c 'ls /wal-archive/base | grep -cE \"^[0-9]{8}-[0-9]{6}\$\"'" 1
+
+          echo '4. Метрики видят реплику и архив'
+          M=$($C exec -T server wget -qO- http://127.0.0.1:8080/metrics)
+          echo "$M" | grep -E '^vp_db_replication_slot_active\{slot="replica1"\} 1$'
+          echo "$M" | grep -E '^vp_db_replica_lag_bytes\{replica="replica1"\} '
+          echo "$M" | grep -E '^vp_db_wal_archive_enabled 1$'
+          echo "$M" | grep -E '^vp_db_wal_archive_failing 0$'
+
+          echo '5. Авария основного сервера: повышение реплики, server — на реплику'
+          primary "insert into departments(name) values ('Перед аварией')"
+          until_eq 15 "replica \"select count(*) from departments where name = 'Перед аварией'\"" 1
+          $C kill postgres
+          test "$(replica 'select pg_promote()')" = t
+          until_eq 30 "replica 'select pg_is_in_recovery()'" f
+          DB_HOST=postgres-replica $C up -d --no-deps server
+          wait_api
+          TOKEN=$(curl -fsS -X POST $BASE/api/v1/auth/login -H 'Content-Type: application/json' \
+            -d '{"login":"yurasov.av","password":"j2ENXpPi"}' | jq -r .accessToken)
+          curl -fsS $BASE/api/v1/departments -H "Authorization: Bearer $TOKEN" | grep -q 'Перед аварией'
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/v1/departments \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"name":"После переключения"}')
+          test "$CODE" = 201
+
+          echo '6. Новый основной сервер архивирует WAL на новой линии времени'
+          replica "select pg_switch_wal()" > /dev/null
+          until_eq 30 "$C exec -T postgres-replica sh -c 'ls /wal-archive | grep -c \"^00000002.history\$\"'" 1
+          echo 'Реплика, архив WAL и переключение проверены'
+      - name: Убрать стенд (раннер не одноразовый)
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl down -v --remove-orphans
+
   deploy:
     name: 'Deploy прод-стенда + smoke'
     runs-on: deploy
-    needs: [server, web, sbom, e2e]
+    needs: [server, web, load-smoke, docs, sbom, e2e, docker, smoke, replica]
     env:
       # Секрет подписи токенов стенда — в секретах репозитория Gitea (v1.0.0: известного значения
       # по умолчанию больше нет, без секрета compose откажется запускать стенд)
@@ -170,6 +395,10 @@ jobs:
           curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
             "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
             | tar xz --strip-components=1
+      - name: Postgres прода не публикуем на хосте (5432 занят другим стендом, внутри сети стенда — postgres)
+        run: |
+          sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
+          ! grep -q '5432:5432' docker-compose.yml
       - name: Сборка образов и развёртывание (проект vacation-planner)
         run: docker compose -p vacation-planner --profile full up -d --build
       - name: Smoke-пробы прод-стенда
