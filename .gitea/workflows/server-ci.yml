@@ -61,7 +61,11 @@ jobs:
       JWT_SECRET: ci-secret-ci-secret-ci-secret-32ch
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v7
+      # node 20 предустановлен в образе раннера (node:20-bookworm); setup-node ставит только
+      # 22 — скачивание 20 из actions/node-versions однажды уже подвисало и роняло job
+      - name: Node ${{ matrix.node }} (20 — из образа раннера)
+        if: matrix.node == 22
+        uses: actions/setup-node@v7
         with: { node-version: '${{ matrix.node }}' }
       - name: Установка зависимостей
         run: npm ci
@@ -126,12 +130,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v7
-        with: { python-version: '3.12' }
-      - name: 'Каталог операций, словарь данных, коды ошибок, показатели кода (gen_tables.py --check)'
+      # python из apt + venv (как в todo-planner): setup-python не находит версию
+      # для debian 12 на этом раннере (манифест actions/python-versions)
+      - name: 'Python и зависимости'
         run: |
-          pip install -q pyyaml
-          python3 tools/docs/gen_tables.py --check
+          apt-get update -qq && apt-get install -y -qq python3 python3-venv >/dev/null
+          python3 -m venv /opt/venv
+          /opt/venv/bin/pip install --quiet --no-cache-dir pyyaml
+      - name: 'Каталог операций, словарь данных, коды ошибок, показатели кода (gen_tables.py --check)'
+        run: /opt/venv/bin/python3 tools/docs/gen_tables.py --check
 
   web:
     name: 'Клиент: линтер, тесты, сборка'
@@ -261,7 +268,9 @@ jobs:
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
           grep -n -A1 'ports:' docker-compose.yml
       - name: Сборка и запуск (postgres + server + web/nginx)
-        run: docker compose -p vacation-smoke --profile full up -d --build
+        run: |
+          docker compose -p vacation-smoke down -v --remove-orphans > /dev/null 2>&1 || true   # остатки после отмены прошлого прогона
+          docker compose -p vacation-smoke --profile full up -d --build
       - name: Пробы стенда
         run: |
           # Шлюз сети job-контейнера = хост, где опубликован порт 18080 стенда
@@ -314,18 +323,35 @@ jobs:
           curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
             "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
             | tar xz --strip-components=1
-      - name: 'Порты ephemeral-стенда: web → 18080, postgres не публикуем (5432 хоста занят)'
+      - name: 'Порты ephemeral-стенда: web → 18081 (не пересекается со smoke на 18080), postgres не публикуем'
         run: |
-          sed -i 's/"80:80"/"18080:80"/' docker-compose.yml
+          sed -i 's/"80:80"/"18081:80"/' docker-compose.yml
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
       - name: Стенд с репликой (docker-compose.replica.yml)
-        run: docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl --profile full up -d --build
+        run: |
+          set -eu
+          C="docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl"
+          $C down -v --remove-orphans > /dev/null 2>&1 || true   # остатки после сбоя прошлого прогона
+          # Скрипты репликации и pg_hba.conf монтируются биндами из дерева репозитория,
+          # но workspace job-контейнера не существует на хосте, где работает docker-демон
+          # (job'ам виден только /opt/srm2 — ~/ci/runner/config.yml). Бинды убираем,
+          # файлы кладём в контейнеры до старта (up ждёт depends_on-условия: basebackup
+          # не стартует, пока реплика не готова — его первый pg_basebackup иначе уснет на сутки).
+          sed -i '\#deploy/postgres/#d' docker-compose.replica.yml
+          sed -i 's#hba_file=/etc/postgresql/pg_hba.conf#hba_file=/pg_hba.conf#' docker-compose.replica.yml
+          $C --profile full build
+          $C --profile full create
+          docker cp deploy/postgres/pg_hba.conf    vacation-repl-postgres-1:/pg_hba.conf
+          docker cp deploy/postgres/pg_hba.conf    vacation-repl-postgres-replica-1:/pg_hba.conf
+          docker cp deploy/postgres/replica.sh     vacation-repl-postgres-replica-1:/replica.sh
+          docker cp deploy/postgres/basebackup.sh  vacation-repl-basebackup-1:/basebackup.sh
+          $C --profile full up -d --no-build --no-recreate
       - name: Репликация, архив WAL, восстановление работы после аварии основного сервера
         run: |
           set -euo pipefail
           C="docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl"
           GW=$(ip route | awk '/default/ {print $3}')
-          BASE=http://$GW:18080
+          BASE=http://$GW:18081
           trap '$C ps; $C logs --tail 30 postgres postgres-replica basebackup server' ERR
           api() { curl -s -o /dev/null -w '%{http_code}' $BASE/api/v1/employees || true; }
           wait_api() { for i in $(seq 1 60); do [ "$(api)" = 401 ] && return 0; sleep 2; done; echo 'API не поднялся'; return 1; }
