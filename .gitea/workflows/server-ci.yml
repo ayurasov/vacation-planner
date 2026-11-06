@@ -61,7 +61,11 @@ jobs:
       JWT_SECRET: ci-secret-ci-secret-ci-secret-32ch
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v7
+      # node 20 предустановлен в образе раннера (node:20-bookworm); setup-node ставит только
+      # 22 — скачивание 20 из actions/node-versions однажды уже подвисало и роняло job
+      - name: Node ${{ matrix.node }} (20 — из образа раннера)
+        if: matrix.node == 22
+        uses: actions/setup-node@v7
         with: { node-version: '${{ matrix.node }}' }
       - name: Установка зависимостей
         run: npm ci
