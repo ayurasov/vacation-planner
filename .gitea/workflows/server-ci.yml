@@ -1,21 +1,28 @@
 # Конвейер CI монорепо на собственном раннере (docs/specs/07-environments-cicd.md).
-# Полный дубликат .github/workflows/ci.yml: server (матрица Node), load-smoke, docs,
-# web, e2e, sbom, docker, smoke, реплика PostgreSQL — плюс deploy прод-стенда на этом
-# сервере. Развёртывание: docker compose -p vacation-planner (том db-data сохраняется).
+# Полный дубликат .github/workflows/ci.yml: server (Node 20 и 22 двумя job'ами),
+# load-smoke, docs, web, e2e, sbom, docker, smoke, реплика PostgreSQL — плюс
+# deploy прод-стенда на этом сервере. Развёртывание: docker compose -p vacation-planner
+# (том db-data сохраняется).
 #
 # Отличия от GitHub-версии продиктованы стендом (~/ci/README.md):
 #  - кэш раннера отключён — шаги без `cache:` в setup-node/setup-python;
 #  - job-контейнеры в сети ci_default: сервисы workflow резолвятся по имени
-#    (`postgres`), а не по localhost:порт (TEST_DATABASE_URL);
-#  - лейбл ubuntu-latest — это node:20-bookworm (python нет — ставит setup-python);
+#    (`server-pg` и др.), а не по localhost:порт (TEST_DATABASE_URL); имена
+#    уникальны по job'ам — параллельные job'ы не делят DNS-алиасы;
+#  - лейбл ubuntu-latest — это node:20-bookworm (node 20 предустановлен,
+#    python — из apt в venv);
 #  - docker-зависимые job'ы идут на лейбле deploy (alpine + docker-cli через сокет
-#    сервера): код — tarball из Gitea (в alpine нет node для actions/checkout);
+#    сервера): код — tarball из Gitea (в alpine нет node для actions/checkout),
+#    файлы конфигурации стендов — docker cp (бинды ./ из workspace job-контейнера
+#    не видны демону хоста);
 #  - раннер не одноразовый: ephemeral-стенды поднимаются отдельными проектами
 #    compose (vacation-smoke, vacation-repl) и образами *:ci-*, чтобы не трогать
-#    прод (проект vacation-planner, образы *:local), и убираются (down -v);
-#  - публикация портов: хост-порт 5432 занят другим стендом, поэтому postgres
-#    не публикуется вовсе (внутри сети стенда доступен как postgres), ephemeral-стенды
-#    публикуют web на 18080, прод — на 80.
+#    прод (проект vacation-planner, образы *:local), и убираются (down -v
+#    c --profile full — без профиля compose не трогает контейнеры профилей);
+#  - публикация портов: 5432, 80 и 18080 на хосте заняты другими стендами,
+#    поэтому postgres не публикуется вовсе (внутри сети стенда доступен как
+#    postgres), ephemeral-стенды публикуют web на 18082 (дым) и 18081 (реплика),
+#    прод — 8080.
 name: CI (сервер)
 
 on:
@@ -302,22 +309,22 @@ jobs:
           curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
             "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
             | tar xz --strip-components=1
-      - name: 'Порты ephemeral-стенда: web → 18080, postgres не публикуем (5432 хоста занят)'
+      - name: 'Порты ephemeral-стенда: web → 18082 (18080 занят Adminer стенда srm2), postgres не публикуем'
         run: |
-          sed -i 's/"80:80"/"18080:80"/' docker-compose.yml
+          sed -i 's/"80:80"/"18082:80"/' docker-compose.yml
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
           grep -n -A1 'ports:' docker-compose.yml
       - name: Сборка и запуск (postgres + server + web/nginx)
         run: |
           # --profile full и в down: без профиля compose не трогает контейнеры профилированных
-          # сервисов (web/server/backup) — стенд оставался жить и держать порт 18080
+          # сервисов (web/server/backup) — стенд оставался жить и держать порт
           docker compose -p vacation-smoke --profile full down -v --remove-orphans > /dev/null 2>&1 || true
           docker compose -p vacation-smoke --profile full up -d --build
       - name: Пробы стенда
         run: |
-          # Шлюз сети job-контейнера = хост, где опубликован порт 18080 стенда
+          # Шлюз сети job-контейнера = хост, где опубликован порт 18082 стенда
           GW=$(ip route | awk '/default/ {print $3}')
-          BASE=http://$GW:18080
+          BASE=http://$GW:18082
           echo "Стенд: $BASE"
           # Ждём готовности API (server применяет миграции при старте — nginx отвечает раньше)
           for i in $(seq 1 60); do
@@ -365,7 +372,7 @@ jobs:
           curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
             "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
             | tar xz --strip-components=1
-      - name: 'Порты ephemeral-стенда: web → 18081 (не пересекается со smoke на 18080), postgres не публикуем'
+      - name: 'Порты ephemeral-стенда: web → 18081 (не пересекается со smoke на 18082), postgres не публикуем'
         run: |
           sed -i 's/"80:80"/"18081:80"/' docker-compose.yml
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
