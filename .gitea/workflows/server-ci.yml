@@ -36,16 +36,14 @@ defaults:
     shell: sh
 
 jobs:
+  # Матрица Node 20/22 из GitHub-конвейера здесь развёрнута в два job'а: имя
+  # job-сервиса — это сетевой алиас в общей сети ci_default, в ключе services
+  # нельзя подставить выражение, а одинаковые алиасы параллельных ног матрицы
+  # резолвятся round-robin в чужие базы (миграции — в одну, тесты — в другую).
   server:
-    name: 'Сервер: сборка + e2e (Node ${{ matrix.node }})'
+    name: 'Сервер: сборка + e2e (Node 20)'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [20, 22]
     services:
-      # имя сервиса уникально для job'а: параллельные job'ы делят сеть ci_default,
-      # одинаковые алиасы postgres резолвятся round-robin в чужие базы
       server-pg:
         image: postgres:17-alpine
         env:
@@ -63,12 +61,8 @@ jobs:
       JWT_SECRET: ci-secret-ci-secret-ci-secret-32ch
     steps:
       - uses: actions/checkout@v4
-      # node 20 предустановлен в образе раннера (node:20-bookworm); setup-node ставит только
-      # 22 — скачивание 20 из actions/node-versions однажды уже подвисало и роняло job
-      - name: Node ${{ matrix.node }} (20 — из образа раннера)
-        if: matrix.node == 22
-        uses: actions/setup-node@v7
-        with: { node-version: '${{ matrix.node }}' }
+      # node 20 предустановлен в образе раннера (node:20-bookworm): скачивание 20
+      # из actions/node-versions однажды уже подвисало и роняло job
       - name: Установка зависимостей
         run: npm ci
         working-directory: server
@@ -82,6 +76,50 @@ jobs:
         run: scripts/upgrade-check.sh
         env:
           UPGRADE_DATABASE_URL: postgresql://vacation:vacation@server-pg:5432/vacation_test?schema=upgrade_check
+      - name: Сборка (tsc strict)
+        run: npm run build
+        working-directory: server
+      - name: e2e-тесты (vitest + supertest)
+        run: npm test
+        working-directory: server
+      - name: ESLint
+        run: npm run lint
+        working-directory: server
+
+  server-22:
+    name: 'Сервер: сборка + e2e (Node 22)'
+    runs-on: ubuntu-latest
+    services:
+      server-pg-22:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vacation
+          POSTGRES_PASSWORD: vacation
+          POSTGRES_DB: vacation_test
+        options: >-
+          --health-cmd "pg_isready -U vacation -d vacation_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://vacation:vacation@server-pg-22:5432/vacation_test
+      TEST_DATABASE_URL: postgresql://vacation:vacation@server-pg-22:5432/vacation_test
+      JWT_SECRET: ci-secret-ci-secret-ci-secret-32ch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Установка зависимостей
+        run: npm ci
+        working-directory: server
+      - name: Prisma generate
+        run: npx prisma generate
+        working-directory: server
+      - name: Миграции тестовой БД
+        run: npx prisma migrate deploy
+        working-directory: server
+      - name: 'Обновление с прошлого выпуска на данных (миграции main → данные → миграции ветки)'
+        run: scripts/upgrade-check.sh
+        env:
+          UPGRADE_DATABASE_URL: postgresql://vacation:vacation@server-pg-22:5432/vacation_test?schema=upgrade_check
       - name: Сборка (tsc strict)
         run: npm run build
         working-directory: server
@@ -163,7 +201,7 @@ jobs:
   e2e:
     name: 'e2e интерфейса (Playwright, Chromium)'
     runs-on: ubuntu-latest
-    needs: [server, web]
+    needs: [server, server-22, web]
     services:
       e2e-pg:   # уникальное имя — параллельные job'ы делят сеть ci_default (см. server)
         image: postgres:17-alpine
@@ -410,7 +448,7 @@ jobs:
   deploy:
     name: 'Deploy прод-стенда + smoke'
     runs-on: deploy
-    needs: [server, web, load-smoke, docs, sbom, e2e, docker, smoke, replica]
+    needs: [server, server-22, web, load-smoke, docs, sbom, e2e, docker, smoke, replica]
     env:
       # Секрет подписи токенов стенда — в секретах репозитория Gitea (v1.0.0: известного значения
       # по умолчанию больше нет, без секрета compose откажется запускать стенд)
