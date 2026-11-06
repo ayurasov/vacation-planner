@@ -264,7 +264,9 @@ jobs:
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
           grep -n -A1 'ports:' docker-compose.yml
       - name: Сборка и запуск (postgres + server + web/nginx)
-        run: docker compose -p vacation-smoke --profile full up -d --build
+        run: |
+          docker compose -p vacation-smoke down -v --remove-orphans > /dev/null 2>&1 || true   # остатки после отмены прошлого прогона
+          docker compose -p vacation-smoke --profile full up -d --build
       - name: Пробы стенда
         run: |
           # Шлюз сети job-контейнера = хост, где опубликован порт 18080 стенда
@@ -322,7 +324,24 @@ jobs:
           sed -i 's/"80:80"/"18081:80"/' docker-compose.yml
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
       - name: Стенд с репликой (docker-compose.replica.yml)
-        run: docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl --profile full up -d --build
+        run: |
+          set -eu
+          C="docker compose -f docker-compose.yml -f docker-compose.replica.yml -p vacation-repl"
+          $C down -v --remove-orphans > /dev/null 2>&1 || true   # остатки после сбоя прошлого прогона
+          # Скрипты репликации и pg_hba.conf монтируются биндами из дерева репозитория,
+          # но workspace job-контейнера не существует на хосте, где работает docker-демон
+          # (job'ам виден только /opt/srm2 — ~/ci/runner/config.yml). Бинды убираем,
+          # файлы кладём в контейнеры до старта (up ждёт depends_on-условия: basebackup
+          # не стартует, пока реплика не готова — его первый pg_basebackup иначе уснет на сутки).
+          sed -i '\#deploy/postgres/#d' docker-compose.replica.yml
+          sed -i 's#hba_file=/etc/postgresql/pg_hba.conf#hba_file=/pg_hba.conf#' docker-compose.replica.yml
+          $C --profile full build
+          $C --profile full create
+          docker cp deploy/postgres/pg_hba.conf    vacation-repl-postgres-1:/pg_hba.conf
+          docker cp deploy/postgres/pg_hba.conf    vacation-repl-postgres-replica-1:/pg_hba.conf
+          docker cp deploy/postgres/replica.sh     vacation-repl-postgres-replica-1:/replica.sh
+          docker cp deploy/postgres/basebackup.sh  vacation-repl-basebackup-1:/basebackup.sh
+          $C --profile full up -d --no-build --no-recreate
       - name: Репликация, архив WAL, восстановление работы после аварии основного сервера
         run: |
           set -euo pipefail
