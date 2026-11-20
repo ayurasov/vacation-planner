@@ -39,7 +39,7 @@ jobs:
         run: |
           sed -i 's/"80:80"/"8080:80"/' docker-compose.yml
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
-      - name: Проверка: база должна быть пустой
+      - name: 'Проверка: база должна быть пустой'
         run: |
           N=$(docker compose -p vacation-planner exec -T postgres psql -U vacation -d vacation -Atqc 'select count(*) from employees')
           echo "Сотрудников в базе: $N"
