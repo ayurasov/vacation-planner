@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absentPerDay, barsForYear, conflictDatesFor, isAbsent, segments, virtualWindow } from './schedule';
+import { absentPerDay, barsForYear, conflictDatesFor, isAbsent, quickFiltered, segments, virtualWindow } from './schedule';
 
 const v = (requestId: number, start: string, end: string, status = 'approved') => ({ requestId, start, end, status, type: 'vacation' });
 
@@ -68,5 +68,29 @@ describe('отсутствующие по дням', () => {
     ]);
     expect(Array.from(counts.slice(0, 5))).toEqual([2, 1, 2, 1, 0]);
     expect(counts.length).toBe(365);
+  });
+});
+
+describe('быстрый фильтр KPI-карточек (v1.2.0)', () => {
+  const people = [
+    { id: 1, dept: 'Отдел А', vacations: [{ requestId: 1, start: '2026-11-19', end: '2026-11-25', type: 'vacation', status: 'approved' }] },
+    { id: 2, dept: 'Отдел А', vacations: [{ requestId: 2, start: '2026-12-01', end: '2026-12-05', type: 'vacation', status: 'pending' }] },
+    { id: 3, dept: 'Отдел Б', vacations: [] },
+  ];
+
+  it('absent — в отпуске в указанную дату', () => {
+    expect(quickFiltered(people, 'absent', { today: '2026-11-20', conflictDepts: new Set() }).map((p) => p.id)).toEqual([1]);
+  });
+
+  it('pending — авторы ожидающих заявок', () => {
+    expect(quickFiltered(people, 'pending', { today: '2026-11-20', conflictDepts: new Set() }).map((p) => p.id)).toEqual([2]);
+  });
+
+  it('conflict — сотрудники конфликтующих отделов', () => {
+    expect(quickFiltered(people, 'conflict', { today: '2026-11-20', conflictDepts: new Set(['Отдел Б']) }).map((p) => p.id)).toEqual([3]);
+  });
+
+  it('пустой фильтр — все', () => {
+    expect(quickFiltered(people, '', { today: '2026-11-20', conflictDepts: new Set() })).toHaveLength(3);
   });
 });

@@ -10,7 +10,7 @@ import { useUiStore } from '@/stores/ui';
 import {
   WEEKDAYS_SHORT, addDays, dayIndex, daysInYear, fmtDate, fmtRange, localIso, monthsOf, plural, vacationDays, weekday,
 } from '@/lib/dates';
-import { absentPerDay, barsForYear, conflictDatesFor, isAbsent, segments, virtualWindow, type Bar } from '@/lib/schedule';
+import { absentPerDay, barsForYear, conflictDatesFor, isAbsent, quickFiltered, segments, virtualWindow, QUICK_LABELS, type Bar, type QuickFilter } from '@/lib/schedule';
 import { shortName } from '@/lib/people';
 import { statusMeta } from '@/lib/requests';
 import AppIcon from '@/components/common/AppIcon.vue';
@@ -84,13 +84,6 @@ const days = computed(() => Array.from({ length: totalDays.value }, (_, i) => {
 }));
 const offDaySegments = computed(() => segments(year.value, days.value.filter((d) => d.weekend || d.holiday).map((d) => d.iso)));
 
-const filtered = computed(() => {
-  const list = schedule.value?.employees ?? [];
-  const q = search.value.trim().toLowerCase();
-  if (!q) return list;
-  return list.filter((e) => e.name.toLowerCase().includes(q) || (e.position ?? '').toLowerCase().includes(q));
-});
-
 /** Конфликтные даты по отделам (порог из настроек организации). */
 const conflictsByDept = computed(() => {
   const map = new Map<string, Set<string>>();
@@ -99,6 +92,30 @@ const conflictsByDept = computed(() => {
     map.get(c.dept)!.add(c.date);
   }
   return map;
+});
+
+/** Быстрый фильтр по KPI-карточке (v1.2.0, эпик 2): клик по цифре ведёт к людям. */
+const quick = ref<QuickFilter>('');
+function toggleQuick(f: QuickFilter): void {
+  quick.value = quick.value === f ? '' : f;
+}
+
+/** Отделы с конфликтами в выбранном году — база фильтра «конфликтные отделы». */
+const conflictDeptsOfSelectedYear = computed(() => {
+  const bad = new Set<string>();
+  for (const [dept, dates] of conflictsByDept.value) {
+    if ([...dates].some((d) => d.startsWith(`${year.value}-`))) bad.add(dept);
+  }
+  return bad;
+});
+
+const filtered = computed(() => {
+  const list = schedule.value?.employees ?? [];
+  const q = search.value.trim().toLowerCase();
+  const bySearch = q
+    ? list.filter((e) => e.name.toLowerCase().includes(q) || (e.position ?? '').toLowerCase().includes(q))
+    : list;
+  return quickFiltered(bySearch, quick.value, { today, conflictDepts: conflictDeptsOfSelectedYear.value });
 });
 
 interface Group { name: string; employees: ScheduleEmployee[]; absentToday: number; conflictDays: number }
@@ -463,6 +480,18 @@ const selectedDays = computed(() => selected.value
           aria-label="Поиск"
         >
       </div>
+      <button
+        v-if="quick"
+        type="button"
+        class="quick-chip"
+        :aria-label="`Сбросить фильтр: ${QUICK_LABELS[quick]}`"
+        @click="quick = ''"
+      >
+        {{ QUICK_LABELS[quick] }} <AppIcon
+          name="close"
+          :size="12"
+        />
+      </button>
       <div class="legend">
         <span><i class="sw sw-approved" />согласован</span>
         <span><i class="sw sw-pending" />на согласовании</span>
@@ -533,7 +562,13 @@ const selectedDays = computed(() => selected.value
     </div>
 
     <div class="stats">
-      <div class="card stat">
+      <button
+        type="button"
+        class="card stat stat-click"
+        :class="{ active: !quick }"
+        title="Показать всех сотрудников выборки"
+        @click="quick = ''"
+      >
         <span class="stat-icon"><AppIcon
           name="team"
           :size="19"
@@ -546,8 +581,16 @@ const selectedDays = computed(() => selected.value
             {{ plural(stats.people, ['сотрудник', 'сотрудника', 'сотрудников']) }} в выборке
           </div>
         </div>
-      </div>
-      <div class="card stat">
+      </button>
+      <button
+        type="button"
+        class="card stat stat-click"
+        :class="{ active: quick === 'absent' }"
+        :aria-pressed="quick === 'absent'"
+        :disabled="!isCurrentYear"
+        :title="isCurrentYear ? 'Показать в графике сотрудников, которые в отпуске сегодня' : 'Доступно для текущего года'"
+        @click="toggleQuick('absent')"
+      >
         <span class="stat-icon tone-success"><AppIcon
           name="vacation"
           :size="19"
@@ -560,8 +603,15 @@ const selectedDays = computed(() => selected.value
             в отпуске сегодня
           </div>
         </div>
-      </div>
-      <div class="card stat">
+      </button>
+      <button
+        type="button"
+        class="card stat stat-click"
+        :class="{ active: quick === 'pending' }"
+        :aria-pressed="quick === 'pending'"
+        title="Показать в графике сотрудников с нерешёнными заявками"
+        @click="toggleQuick('pending')"
+      >
         <span class="stat-icon tone-warning"><AppIcon
           name="clock"
           :size="19"
@@ -574,8 +624,15 @@ const selectedDays = computed(() => selected.value
             {{ plural(stats.pending, ['заявка', 'заявки', 'заявок']) }} на согласовании
           </div>
         </div>
-      </div>
-      <div class="card stat">
+      </button>
+      <button
+        type="button"
+        class="card stat stat-click"
+        :class="{ active: quick === 'conflict' }"
+        :aria-pressed="quick === 'conflict'"
+        title="Показать отделы, где доля отсутствующих превышает порог (даты — штриховкой)"
+        @click="toggleQuick('conflict')"
+      >
         <span
           class="stat-icon"
           :class="stats.conflictDays ? 'tone-danger' : 'tone-muted'"
@@ -591,7 +648,7 @@ const selectedDays = computed(() => selected.value
             {{ plural(stats.conflictDays, ['конфликтный день', 'конфликтных дня', 'конфликтных дней']) }} в отделах
           </div>
         </div>
-      </div>
+      </button>
     </div>
 
     <div class="card gantt-card">
@@ -1451,5 +1508,41 @@ const selectedDays = computed(() => selected.value
   .gantt-scroll {
     max-height: calc(100dvh - 220px);
   }
+}
+
+/* KPI-карточки — кнопки (v1.2.0, эпик 2): клик по цифре фильтрует график */
+.stat-click {
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.stat-click:hover:not(:disabled) {
+  border-color: var(--color-primary);
+}
+
+.stat-click.active {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 25%, transparent);
+}
+
+.stat-click:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-text);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
 }
 </style>

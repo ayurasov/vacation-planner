@@ -106,3 +106,26 @@ export function absentPerDay(year: number, people: ReadonlyArray<{ vacations: Va
   for (let i = 0; i < days; i++) { run += diff[i]; out[i] = run; }
   return out;
 }
+
+// ── Быстрый фильтр KPI-карточек графика (v1.2.0, эпик 2: от цифры — к людям) ──
+export type QuickFilter = '' | 'absent' | 'pending' | 'conflict';
+
+export const QUICK_LABELS: Record<Exclude<QuickFilter, ''>, string> = {
+  absent: 'в отпуске сегодня',
+  pending: 'с нерешёнными заявками',
+  conflict: 'конфликтные отделы',
+};
+
+/** Сотрудники под активной KPI-карточкой: клик по «в отпуске сегодня» показывает
+ *  этих людей в графике, по «заявкам» — авторов ожидающих, по «конфликтам» —
+ *  отделы с превышением порога отсутствующих (пустой фильтр — все). */
+export function quickFiltered<T extends { vacations: VacationSpan[]; dept?: string | null }>(
+  list: readonly T[],
+  quick: QuickFilter,
+  ctx: { today: string; conflictDepts: ReadonlySet<string> },
+): T[] {
+  if (quick === 'absent') return list.filter((e) => isAbsent(e.vacations, ctx.today));
+  if (quick === 'pending') return list.filter((e) => e.vacations.some((v) => v.status === 'pending'));
+  if (quick === 'conflict') return list.filter((e) => ctx.conflictDepts.has(e.dept ?? 'Без отдела'));
+  return [...list];
+}
