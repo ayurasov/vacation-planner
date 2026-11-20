@@ -29,6 +29,8 @@ test('вход: неверный пароль — понятная ошибка,
 
 test('график: отделы, масштаб и сравнение сотрудников', async () => {
   await expect(page.locator('.g-group').first()).toBeVisible();
+  // v1.2.0: отделы свёрнуты по умолчанию — для сравнения разворачиваем
+  await page.getByRole('button', { name: 'Развернуть все' }).click();
   await page.getByRole('button', { name: 'Месяц' }).click();
   await expect(page.locator('.g-day small').first()).toBeVisible(); // дни недели в крупном масштабе
   const rows = page.locator('.g-row');

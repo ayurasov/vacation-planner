@@ -38,7 +38,17 @@ const search = ref('');
 const loading = ref(true);
 const error = ref('');
 const selected = ref<ScheduleEmployee | null>(null);
+// Свёрнутость отделов (v1.2.0, эпик 3): плотный обзор — по умолчанию свёрнуто,
+// выбор пользователя запоминается (как и масштаб — readZoom).
+function readCollapsed(): { names: Set<string> } | { firstVisit: true } | null {
+  try {
+    const raw = localStorage.getItem('vp.schedule.collapsed');
+    if (raw === null) return { firstVisit: true };
+    return { names: new Set(JSON.parse(raw) as string[]) };
+  } catch { return null; }
+}
 const collapsedDepts = ref<Set<string>>(new Set());
+let collapsedInit = false;
 const scroller = ref<HTMLElement | null>(null);
 const threshold = ref(0.5);
 const showWorkMode = ref(false);
@@ -267,6 +277,24 @@ function toggleDept(name: string): void {
   collapsedDepts.value = next;
 }
 
+watch(collapsedDepts, (v) => {
+  try { localStorage.setItem('vp.schedule.collapsed', JSON.stringify([...v])); } catch { /* приватный режим */ }
+});
+
+const anyExpanded = computed(() => groups.value.some((g) => !collapsedDepts.value.has(g.name)));
+
+function setAllCollapsed(collapsed: boolean): void {
+  collapsedDepts.value = collapsed ? new Set(groups.value.map((g) => g.name)) : new Set();
+}
+
+/** Плотность отсутствий отдела по дням — полоса в свёрнутой строке (кэш: пересчёт при смене года/данных). */
+const deptLoadCache = new Map<string, Int32Array>();
+function deptLoad(g: { name: string; employees: Array<{ vacations: import('@/lib/schedule').VacationSpan[] }> }): Int32Array {
+  let c = deptLoadCache.get(g.name);
+  if (!c) { c = absentPerDay(year.value, g.employees); deptLoadCache.set(g.name, c); }
+  return c;
+}
+
 function scrollToToday(smooth = false): void {
   const el = scroller.value;
   if (!el) return;
@@ -288,6 +316,14 @@ async function reload(quiet = false): Promise<void> {
     ]);
     if (st) threshold.value = st.conflictThreshold / 100;
     schedule.value = s;
+    deptLoadCache.clear();
+    // Первый визит — обзор без простыни строк: все отделы свёрнуты (дальше — выбор пользователя)
+    const saved = readCollapsed();
+    if (!collapsedInit && s.employees.length) {
+      collapsedInit = true;
+      if (saved && 'names' in saved) collapsedDepts.value = saved.names;
+      else collapsedDepts.value = new Set(groups.value.map((g) => g.name));
+    }
     workCal.value = h;
     holidays.value = h.holidays;
   } catch (e) {
@@ -451,6 +487,17 @@ const selectedDays = computed(() => selected.value
     </div>
 
     <div class="filters">
+      <button
+        type="button"
+        class="btn btn-sm"
+        :title="anyExpanded ? 'Оставить по строке на отдел — плотный обзор года' : 'Показать сотрудников всех отделов'"
+        @click="setAllCollapsed(anyExpanded)"
+      >
+        <AppIcon
+          :name="anyExpanded ? 'chevronRight' : 'chevronDown'"
+          :size="13"
+        /> {{ anyExpanded ? 'Свернуть все' : 'Развернуть все' }}
+      </button>
       <select
         v-model="dept"
         class="input dept-select"
@@ -789,6 +836,15 @@ const selectedDays = computed(() => selected.value
                 :aria-expanded="!collapsedDepts.has(it.g.name)"
                 @click="toggleDept(it.g.name)"
               >
+                <span
+                  class="g-group-strip"
+                  aria-hidden="true"
+                ><span
+                   v-for="d in days"
+                   :key="d.i"
+                   class="g-load-cell"
+                   :style="{ background: d.weekend || d.holiday ? 'transparent' : loadColor(deptLoad(it.g)[d.i] / it.g.employees.length) }"
+                 /></span>
                 <span class="g-group-name">
                   <AppIcon
                     :name="collapsedDepts.has(it.g.name) ? 'chevronRight' : 'chevronDown'"
@@ -1544,5 +1600,17 @@ const selectedDays = computed(() => selected.value
   font-size: 12.5px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+/* Полоса плотности отдела в строке группы (v1.2.0, эпик 3): свёрнутый отдел виден снаружи */
+.g-group-strip {
+  position: absolute;
+  left: var(--name-col);
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 8px;
+  display: flex;
+  pointer-events: none;
 }
 </style>

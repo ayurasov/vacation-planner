@@ -64,6 +64,15 @@ async function resetEmployeeRequests(): Promise<void> {
   const api = await request.newContext({ baseURL: process.env.E2E_API ?? 'http://127.0.0.1:8080' });
   const adminLogin = await api.post('/api/v1/auth/login', { data: { login: ADMIN_API.login, password: ADMIN_API.password } });
   const auth = { headers: { Authorization: `Bearer ${(await adminLogin.json()).accessToken}` } };
+  // Ожидающие тестового сотрудника — все, включая демо-заявку сида (декабрь):
+  // карточка с пересечениями ломает ожидания «без пересечений»
+  const empLogin = await api.post('/api/v1/auth/login', { data: { login: EMPLOYEE.login, password: EMPLOYEE.password } });
+  const me = await (await api.get('/api/v1/auth/me', { headers: { Authorization: `Bearer ${(await empLogin.json()).accessToken}` } })).json() as { employee: { id: number } };
+  const mine = await api.get(`/api/v1/vacation-requests?scope=all&status=pending&employee=${me.employee.id}&per_page=100`, auth);
+  for (const it of ((await mine.json()) as { items: Array<{ id: number; pendingDeletion: boolean }> }).items) {
+    if (it.pendingDeletion) await api.post(`/api/v1/vacation-requests/${it.id}/approve`, { ...auth, data: {} });
+    else await api.delete(`/api/v1/vacation-requests/${it.id}`, auth);
+  }
   // Жизненный цикл удаления: DELETE согласованной — это «запрос удаления»
   // (pendingDeletion); такую заявку нельзя удалить повторно — только согласовать
   // удаление. Поэтому: согласованные → DELETE, ожидающие → approve (для
