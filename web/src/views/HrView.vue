@@ -5,11 +5,12 @@ import { ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import PlanningPanel from '@/components/PlanningPanel.vue';
 import NoticesJournal from '@/components/NoticesJournal.vue';
+import LoginJournal from '@/components/LoginJournal.vue'; // вкладка «Входы» (v1.2.0): журнал входов — под рукой кадровой службы
 import HelpLink from '@/components/common/HelpLink.vue';
 
 const route = useRoute();
 const router = useRouter();
-const tab = ref<'planning' | 'notices'>(route.query.tab === 'notices' ? 'notices' : 'planning');
+const tab = ref<'planning' | 'notices' | 'logins'>(route.query.tab === 'notices' ? 'notices' : route.query.tab === 'logins' ? 'logins' : 'planning');
 watch(tab, (t) => { void router.replace({ query: t === 'planning' ? {} : { tab: t } }); });
 </script>
 
@@ -24,7 +25,9 @@ watch(tab, (t) => { void router.replace({ query: t === 'planning' ? {} : { tab: 
         <div class="view-subtitle">
           {{ tab === 'planning'
             ? 'График отпусков на год: планирование, утверждение, форма Т-7 (ст. 123 ТК РФ)'
-            : 'Извещения о начале отпуска: не позднее чем за две недели, под подпись (ст. 123 ТК РФ)' }}
+            : tab === 'notices'
+              ? 'Извещения о начале отпуска: не позднее чем за две недели, под подпись (ст. 123 ТК РФ)'
+              : 'Журнал входов: попытки, блокировки, завершение сеансов (v1.2.0 — теперь в разделе кадровой службы)' }}
         </div>
       </div>
       <div class="segmented">
@@ -44,10 +47,19 @@ watch(tab, (t) => { void router.replace({ query: t === 'planning' ? {} : { tab: 
         >
           Извещения
         </button>
+        <button
+          type="button"
+          :class="{ active: tab === 'logins' }"
+          :aria-pressed="tab === 'logins'"
+          @click="tab = 'logins'"
+        >
+          Входы
+        </button>
       </div>
     </div>
 
     <PlanningPanel v-if="tab === 'planning'" />
-    <NoticesJournal v-else />
+    <NoticesJournal v-else-if="tab === 'notices'" />
+    <LoginJournal v-else />
   </div>
 </template>

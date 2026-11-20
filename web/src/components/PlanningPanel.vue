@@ -54,6 +54,14 @@ const unionText = computed(() => {
   if (!a?.unionOpinionDate && !a?.unionOpinionNumber) return 'не указано';
   return ['учтено', a.unionOpinionDate ? fmtDate(a.unionOpinionDate) : '', a.unionOpinionNumber ? `№ ${a.unionOpinionNumber}` : ''].filter(Boolean).join(', ');
 });
+/** Отстающие сверху (v1.2.0): кадровая служба начинает с худших — переключаемо. */
+const worstFirst = ref(true);
+const deptRows = computed(() => {
+  const rows = [...(data.value?.departments ?? [])];
+  const ratio = (d: typeof rows[number]) => (d.employees ? d.planned / d.employees : 1);
+  return worstFirst.value ? rows.sort((a, b) => ratio(a) - ratio(b)) : rows;
+});
+
 const planText = (p: EmployeePlan) => `${fmtNumber(p.plannedDays)} из ${fmtNumber(p.norm)} дн.`
   + (p.pendingDays ? ` (на согласовании ${fmtNumber(p.pendingDays)})` : '');
 
@@ -366,6 +374,18 @@ onMounted(reload);
             class="section-title"
           >По отделам</span>
           <span class="soft small">Отпуска, начинающиеся в {{ year }} году: согласованные и на согласовании</span>
+          <button
+            type="button"
+            class="btn btn-sm"
+            :aria-pressed="worstFirst"
+            :title="worstFirst ? 'Сейчас первыми — отделы с наименьшей долей спланировавших' : 'Показать отстающие отделы первыми'"
+            @click="worstFirst = !worstFirst"
+          >
+            <AppIcon
+              name="warning"
+              :size="13"
+            /> {{ worstFirst ? 'Отстающие сверху' : 'Отстающие первыми' }}
+          </button>
         </div>
         <EmptyState
           v-if="!data.departments.length"
@@ -416,7 +436,7 @@ onMounted(reload);
             </thead>
             <tbody>
               <template
-                v-for="d in data.departments"
+                v-for="d in deptRows"
                 :key="d.deptId ?? 0"
               >
                 <tr :class="{ selected: deptOpen?.deptId === d.deptId }">

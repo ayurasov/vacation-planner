@@ -627,6 +627,11 @@ const selectedDays = computed(() => selected.value
           <div class="stat-label">
             {{ plural(stats.people, ['сотрудник', 'сотрудника', 'сотрудников']) }} в выборке
           </div>
+          <AppIcon
+            class="stat-afford"
+            name="filter"
+            :size="12"
+          />
         </div>
       </button>
       <button
@@ -838,17 +843,20 @@ const selectedDays = computed(() => selected.value
               >
                 <span
                   class="g-group-strip"
-                  aria-hidden="true"
+                  :title="`Отдел в отпуске по дням года; красное — выше порога (${Math.round(threshold * 100)}%)`"
                 ><span
                    v-for="d in days"
                    :key="d.i"
                    class="g-load-cell"
                    :style="{ background: d.weekend || d.holiday ? 'transparent' : loadColor(deptLoad(it.g)[d.i] / it.g.employees.length) }"
+                   :title="d.weekend || d.holiday || !deptLoad(it.g)[d.i] ? undefined : `${fmtDate(d.iso)}: в отпуске ${deptLoad(it.g)[d.i]} из ${it.g.employees.length}`"
                  /></span>
                 <span class="g-group-name">
                   <AppIcon
+                    class="g-group-chev"
                     :name="collapsedDepts.has(it.g.name) ? 'chevronRight' : 'chevronDown'"
-                    :size="14"
+                    :size="15"
+                    :stroke="2.4"
                   />
                   <strong>{{ it.g.name }}</strong>
                   <span class="muted">{{ it.g.employees.length }}</span>
@@ -1612,5 +1620,32 @@ const selectedDays = computed(() => selected.value
   height: 8px;
   display: flex;
   pointer-events: none;
+}
+
+/* Аффорданс фильтра на KPI-карточках и заметный шеврон отдела (v1.2.0) */
+.stat {
+  position: relative;
+}
+
+.stat-afford {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  color: var(--color-text-soft);
+  opacity: 0.55;
+}
+
+.stat-click.active .stat-afford,
+.stat-click:hover:not(:disabled) .stat-afford {
+  opacity: 1;
+  color: var(--color-primary);
+}
+
+.g-group-chev {
+  color: var(--color-primary);
+}
+
+.g-group:hover .g-group-chev {
+  transform: scale(1.15);
 }
 </style>
