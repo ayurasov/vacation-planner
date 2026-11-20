@@ -6,6 +6,8 @@ import { ADMIN, HR, login } from './helpers';
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 test('извещение: отпуск через 5 дней — карточка «Ознакомлен» в «Моём отпуске», отметка в журнале кадровой службы', async ({ browser, request }) => {
+  // Живой стенд: плановая задача извещений ходит раз в минуту (см. toPass ниже)
+  test.setTimeout(150_000);
   const admin = await (await request.post('/api/v1/auth/login', { data: { login: ADMIN.login, password: ADMIN.password } })).json();
   const headers = { Authorization: `Bearer ${admin.accessToken}` };
   const loginName = `e2e.notice${Date.now() % 100000}`;
@@ -40,7 +42,9 @@ test('извещение: отпуск через 5 дней — карточк�
     await expect(async () => {
       await tab.goto('/my');
       await expect(card).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 20_000 });
+    // На живом стенде (reuseExistingServer) плановая задача ходит раз в минуту —
+  // окно должно переживать её проход; на CI (JOBS_POLL_SECONDS=3) хватает и 20 с
+  }).toPass({ timeout: 90_000 });
     await expect(card).toContainText('ст. 124 ТК РФ');
 
     await card.getByRole('link', { name: 'Для печати' }).click();
