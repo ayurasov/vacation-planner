@@ -48,6 +48,9 @@ test('заявка: подбор дат, отправка, согласован�
   // Подбор дат возвращает варианты с объяснением
   await page.getByRole('button', { name: 'Подобрать лучшие даты' }).click();
   await expect(page.locator('.option').first()).toBeVisible({ timeout: 15000 });
+  // v1.2.0: порядок объяснён, первый вариант помечен
+  await expect(page.locator('.suggest-order')).toContainText('Лучшие окна сверху');
+  await expect(page.locator('.option.best .best-badge')).toContainText('Лучший выбор');
 
   // Конкретные даты следующего года — детерминированно
   await page.getByLabel('Первый день').fill(nextYear('08-03'));
