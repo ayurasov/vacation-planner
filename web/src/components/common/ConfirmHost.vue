@@ -50,6 +50,20 @@ watch(() => ui.confirm, async (c) => {
       >
         <div class="field">
           <label for="confirm-comment">{{ ui.confirm.commentLabel ?? 'Комментарий' }}</label>
+          <div
+            v-if="ui.confirm.commentPresets?.length"
+            class="comment-presets"
+          >
+            <button
+              v-for="p in ui.confirm.commentPresets"
+              :key="p"
+              type="button"
+              class="preset"
+              @click="comment = p"
+            >
+              {{ p }}
+            </button>
+          </div>
           <textarea
             id="confirm-comment"
             ref="commentEl"
@@ -82,3 +96,27 @@ watch(() => ui.confirm, async (c) => {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* Шаблоны комментария (v1.2.0): частые причины — в один клик, текст можно дополнить */
+.comment-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.preset {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.preset:hover {
+  border-color: var(--color-primary);
+}
+</style>

@@ -16,6 +16,8 @@ export interface ConfirmRequest {
   /** Обязательный комментарий (например, причина отклонения) — минимум символов. */
   commentMin?: number;
   commentLabel?: string;
+  /** Шаблоны комментария в один клик (v1.2.0): частая причина отклонения и т.п. */
+  commentPresets?: string[];
 }
 
 interface PendingConfirm extends ConfirmRequest {
