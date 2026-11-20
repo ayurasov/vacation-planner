@@ -2,7 +2,7 @@
 # Запуск вручную (workflow_dispatch): «Actions → Прод: демо-данные → Run workflow».
 # На непустой базе отказывается работать — seed не идемпотентен; обновление данных
 # сотрудников — через «Импорт и экспорт», а не пересевом.
-name: Прод: демо-данные (seed)
+name: 'Прод: демо-данные (seed)'
 
 on:
   workflow_dispatch:
@@ -26,6 +26,7 @@ jobs:
     env:
       # compose требует секрет при разборе конфигурации (см. server-ci.yml, deploy)
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      DEMO_REQUESTS: ${{ github.event.inputs.demo_requests }}
     steps:
       - name: Docker CLI и compose
         run: apk add --no-cache docker-cli docker-cli-compose curl
@@ -49,5 +50,5 @@ jobs:
           fi
       - name: Seed (демо-данные прототипа + демо-заявки)
         run: |
-          docker compose -p vacation-planner exec -T -e SEED_DEMO=${{ inputs.demo_requests || '1' }} server \
+          docker compose -p vacation-planner exec -T -e SEED_DEMO="${DEMO_REQUESTS:-1}" server \
             npm run db:seed:prod
