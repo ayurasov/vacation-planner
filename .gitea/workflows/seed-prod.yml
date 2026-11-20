@@ -1,0 +1,53 @@
+# Начальное наполнение прод-стенда демонстрационными данными (server/prisma/seed.ts).
+# Запуск вручную (workflow_dispatch): «Actions → Прод: демо-данные → Run workflow».
+# На непустой базе отказывается работать — seed не идемпотентен; обновление данных
+# сотрудников — через «Импорт и экспорт», а не пересевом.
+name: Прод: демо-данные (seed)
+
+on:
+  workflow_dispatch:
+    inputs:
+      demo_requests:
+        description: 'Демо-заявки на согласовании (1 — да, 0 — нет)'
+        required: false
+        default: '1'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: sh
+
+jobs:
+  seed:
+    name: 'Наполнить прод демо-данными (db:seed:prod)'
+    runs-on: deploy
+    env:
+      # compose требует секрет при разборе конфигурации (см. server-ci.yml, deploy)
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+    steps:
+      - name: Docker CLI и compose
+        run: apk add --no-cache docker-cli docker-cli-compose curl
+      - name: Получить код (tarball из Gitea — в образе deploy нет node для actions/checkout)
+        run: |
+          curl -sfSL -H "Authorization: token ${{ secrets.GITEA_TOKEN }}" \
+            "http://gitea:3000/${{ github.repository }}/archive/${{ github.sha }}.tar.gz" \
+            | tar xz --strip-components=1
+      - name: 'Порты как в deploy: web → 8080, postgres не публикуем'
+        run: |
+          sed -i 's/"80:80"/"8080:80"/' docker-compose.yml
+          sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
+      - name: Проверка: база должна быть пустой
+        run: |
+          N=$(docker compose -p vacation-planner exec -T postgres psql -U vacation -d vacation -Atqc 'select count(*) from employees')
+          echo "Сотрудников в базе: $N"
+          if [ "$N" != "0" ]; then
+            echo 'База не пуста: seed не идемпотентен, повторный запуск создаст дубли.' >&2
+            echo 'Обновляйте данные через «Импорт и экспорт» или очистите БД вручную.' >&2
+            exit 1
+          fi
+      - name: Seed (демо-данные прототипа + демо-заявки)
+        run: |
+          docker compose -p vacation-planner exec -T -e SEED_DEMO=${{ inputs.demo_requests || '1' }} server \
+            npm run db:seed:prod
