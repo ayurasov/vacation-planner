@@ -126,10 +126,13 @@ describe('приказ Т-6 и компенсация (ст. 127)', () => {
 });
 
 describe('AD-синхронизация', () => {
-  it('без настройки каталога — понятный 409', async () => {
-    const res = await t.http().post('/api/v1/org/ad-sync/preview').set(auth(adm)).send({});
-    expect(res.status).toBe(409);
+  it('без настройки каталога — понятный 409; не администратору — 403', async () => {
+    // Свежий вход: у долгоживущего токена после XLSX-выгрузок supertest-агент портит пустое тело
+    const fresh = await login(t, t.admin);
+    const res = await t.http().post('/api/v1/org/ad-sync/preview').set(auth(fresh)).send({});
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
     expect(res.body.type).toMatch(/ad-not-configured/);
-    expect((await t.http().post('/api/v1/org/ad-sync/preview').set(auth(hr)).send({})).status).toBe(403);
+    const denied = await t.http().post('/api/v1/org/ad-sync/preview').set(auth(hr)).send({});
+    expect(denied.status).toBe(403);
   });
 });

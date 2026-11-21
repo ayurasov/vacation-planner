@@ -4,6 +4,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsISO8601, IsIn, IsInt, IsOptional, IsString, Length, Max, Min, MaxLength, MinLength } from 'class-validator';
 import { PrismaService } from '../infra/prisma.service';
+import { assertStaff } from '../auth/access';
 import { directReports } from './approval-scope';
 import { ProblemException } from '../infra/problems';
 import { CurrentUser } from '../auth/guards';
@@ -113,7 +114,8 @@ export class RequestsController {
   @HttpCode(200)
   @ApiOperation({ operationId: 'recallVacationRequest', summary: 'Отзыв из отпуска с даты (ст. 125 ТК РФ; кадровая служба/администратор)' })
   async recall(@CurrentUser() user: AccessClaims, @Param('id', ParseIntPipe) id: number, @Body() dto: RecallRequestDto) {
-    const r = await this.requests.recall(await this.actor(user), id, dto);
+    const staff = await assertStaff(this.prisma, user, 'hr');
+    const r = await this.requests.recall({ id: staff.id, isAdmin: staff.role === 'admin', isHr: true, subordinates: [] }, id, dto);
     return this.requests.get(await this.actor(user), r.id);
   }
 
