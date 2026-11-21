@@ -114,6 +114,20 @@ async function loadCarry(): Promise<void> {
   }
 }
 
+async function exportCarry(): Promise<void> {
+  try {
+    const blob = await api.download(`/reports/carry-over?year=${year.value}`);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `carry-over-${year.value}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    ui.toast('Реестр переносов выгружен');
+  } catch (e) {
+    ui.error(e);
+  }
+}
+
 onMounted(() => {
   void loadCarry();
 });
@@ -215,6 +229,17 @@ onMounted(() => {
       <div class="card-header">
         <span class="section-title">Реестр переносов</span>
         <div class="year-nav">
+          <button
+            class="btn btn-sm"
+            type="button"
+            title="Реестр перенесённых дней книгой Excel — для проверок ГИТ"
+            @click="exportCarry"
+          >
+            <AppIcon
+              name="spreadsheet"
+              :size="14"
+            /> Excel
+          </button>
           <button
             class="btn btn-icon btn-sm btn-ghost"
             type="button"

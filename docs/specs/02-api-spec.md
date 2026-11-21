@@ -190,7 +190,7 @@
 # Каталог операций
 
 <!-- BEGIN:api-catalog -->
-Всего операций: **94** в 78 путях; формат — JSON, ошибки — `application/problem+json`.
+Всего операций: **95** в 79 путях; формат — JSON, ошибки — `application/problem+json`.
 
 **Вход и сессии** (13)
 
@@ -356,7 +356,7 @@
 | POST | `/api/v1/events/ticket` | Билет на поток событий (60 секунд) | `getEventsTicket` |
 | GET | `/api/v1/events` | Поток событий (text/event-stream) | `streamEvents` |
 
-**Отчёты** (5)
+**Отчёты** (6)
 
 | Метод | Путь | Назначение | Операция |
 |---|---|---|---|
@@ -364,6 +364,7 @@
 | GET | `/api/v1/reports/t7` | График отпусков по унифицированной форме Т-7 (XLSX; кадровая служба) | `exportT7` |
 | GET | `/api/v1/reports/t6` | Приказ о предоставлении отпуска по форме Т-6 (XLSX; кадровая служба) | `exportT6` |
 | GET | `/api/v1/reports/compensation` | Компенсация за неиспользованный отпуск при увольнении (ст. 127 ТК РФ; кадровая служба) | `compensationReport` |
+| GET | `/api/v1/reports/carry-over` | Реестр перенесённых дней в XLSX (кадровая служба; для проверок ГИТ) | `exportCarryOver` |
 | GET | `/api/v1/reports/notices` | Журнал извещений за период (XLSX; кадровая служба, администратор) | `exportNotices` |
 
 **Аналитика** (5)

@@ -1901,6 +1901,26 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
 
+  /reports/carry-over:
+    get:
+      tags: [reports]
+      operationId: exportCarryOver
+      summary: 'Реестр перенесённых дней в XLSX (кадровая служба; для проверок ГИТ)'
+      description: >-
+        Те же строки, что в /analytics/carry-over, книгой Excel: сотрудник, подразделение,
+        перенос, использовано, спланировано, сгорит — с итогами и правилом carryOverMonths.
+        report.exported в аудите.
+      parameters:
+        - { name: year, in: query, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+      responses:
+        '200':
+          description: XLSX-файл
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+
   /reports/notices:
     get:
       tags: [reports, notices]

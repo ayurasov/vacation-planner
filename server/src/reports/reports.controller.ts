@@ -2,7 +2,7 @@
 // руководитель — свой отдел. Без логинов и паролей (docs/specs/02-api-spec.md).
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsISO8601, IsInt, IsNumber, IsOptional } from 'class-validator';
+import { IsISO8601, IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
 import type { Response } from 'express';
 import ExcelJS from 'exceljs';
 import { Prisma } from '@prisma/client';
@@ -10,12 +10,18 @@ import { PrismaService } from '../infra/prisma.service';
 import { directReports } from '../requests/approval-scope';
 import { ProblemException } from '../infra/problems';
 import { AuditService } from '../audit/audit.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { deptLabels } from '../org/org.service';
 import { CurrentUser } from '../auth/guards';
 import { calendarDays, vacationDays } from '../requests/balance';
 import type { AccessClaims } from '../auth/token.service';
 import { buildCompensation, buildT6 } from './t6';
 import { ABSENCE_LABEL } from '../requests/requests.service';
+
+export class CarryOverYearQuery {
+  @IsInt() @Min(2000) @Max(2100)
+    year!: number;
+}
 
 export class T6Query {
   @IsInt()
@@ -48,6 +54,7 @@ export class ReportsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   @Get('vacations')
@@ -198,6 +205,47 @@ export class ReportsController {
     });
     res.status(200).contentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .setHeader('Content-Disposition', `attachment; filename="compensation-${q.employee}.xlsx"`).send(buf);
+  }
+
+  @Get('carry-over')
+  @ApiOperation({ operationId: 'exportCarryOver', summary: 'Реестр перенесённых дней в XLSX (кадровая служба)' })
+  async carryOverXlsx(@CurrentUser() user: AccessClaims, @Query() q: CarryOverYearQuery, @Res() res: Response): Promise<void> {
+    const me = await this.assertStaff(user, 'Реестр переносов — кадровой службе');
+    const reg = await this.analytics.carryOver(q.year);
+    const labels = await deptLabels(this.prisma);
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Планировщик отпусков';
+    const ws = wb.addWorksheet('Переносы ' + q.year);
+    ws.columns = [
+      { header: 'Сотрудник', key: 'name', width: 34 },
+      { header: 'Подразделение', key: 'dept', width: 30 },
+      { header: 'Перенос, дн.', key: 'carry', width: 14, style: { numFmt: '0.##' } },
+      { header: 'Использовано из переноса, дн.', key: 'used', width: 24, style: { numFmt: '0.##' } },
+      { header: 'Спланировано, дн.', key: 'planned', width: 16, style: { numFmt: '0.##' } },
+      { header: 'Сгорит, дн.', key: 'burns', width: 12, style: { numFmt: '0.##' } },
+    ];
+    ws.getRow(1).font = { bold: true };
+    for (const it of reg.items) {
+      ws.addRow({ name: it.name, dept: it.dept ?? '', carry: it.carryOver, used: it.used, planned: it.planned, burns: it.burns });
+    }
+    const sum = (k: 'carryOver' | 'used' | 'planned' | 'burns') => Math.round(reg.items.reduce((n, r) => n + r[k], 0) * 100) / 100;
+    const total = ws.addRow({ name: 'Итого', dept: '', carry: sum('carryOver'), used: sum('used'), planned: sum('planned'), burns: sum('burns') });
+    total.font = { bold: true };
+    // Сгорание — красным: проверке ГИТ нужен акцент на задолженности
+    for (let i = 2; i <= ws.rowCount; i++) {
+      if (Number(ws.getCell(`F${i}`).value) > 0) ws.getCell(`F${i}`).font = { color: { argb: 'FFD01E23' }, bold: ws.getCell(`F${i}`).font?.bold };
+    }
+    ws.addRow([]);
+    ws.addRow([`Правило: перенос действует ${reg.carryOverMonths} мес. с 1 января ${q.year}` + (reg.carryOverMonths < 12 ? `; остаток сгорает ${reg.burnDate}` : '') + '. Ст. 124 ТК РФ.']);
+
+    await this.audit.record(this.prisma as never, {
+      actorId: me.id, action: 'report.exported', entity: 'report', entityId: 'carry-over',
+      after: { year: q.year, rows: reg.items.length },
+    });
+    const buf = await wb.xlsx.writeBuffer();
+    res.status(200).contentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .setHeader('Content-Disposition', `attachment; filename="carry-over-${q.year}.xlsx"`).send(Buffer.from(buf));
   }
 
   /** Права кадровой службы/администратора для отчётов. */

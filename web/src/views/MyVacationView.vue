@@ -302,7 +302,7 @@ onMounted(reload);
               <dt>Норма года</dt><dd>{{ fmtNumber(me?.plannedDays ?? 0) }}</dd>
             </div>
             <div>
-              <dt>Перенесено с прошлых лет</dt><dd>{{ fmtNumber(me?.carryOver ?? 0) }}</dd>
+              <dt>Перенесено с прошлых лет</dt><dd>{{ fmtNumber(me?.carryOver ?? 0) }} дн.</dd>
             </div>
             <div>
               <dt>Всего положено</dt><dd>{{ fmtNumber(balance.entitlement) }}</dd>

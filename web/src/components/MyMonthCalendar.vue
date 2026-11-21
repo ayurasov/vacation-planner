@@ -180,11 +180,11 @@ function cls(iso: string, inMonth: boolean): string[] {
 
 .mcal-legend {
   display: flex;
-  gap: 12px;
+  gap: 14px;
   flex-wrap: wrap;
-  padding-top: 8px;
-  font-size: 12px;
-  color: var(--color-text-soft);
+  padding-top: 10px;
+  font-size: 13.5px; /* крупнее: находка живого ревью — мелкая легенда не читалась */
+  color: var(--color-text);
 }
 
 .mcal-legend .sw {
