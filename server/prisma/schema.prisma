@@ -131,6 +131,10 @@ enum RequestStatus {
 
 enum RequestType {
   vacation
+  sick
+  unpaid
+  study
+  donor
   maternity
 }
 

@@ -109,7 +109,7 @@ export class RequestsService {
         after: { employeeId, start: input.start, end: input.end, status: created.status },
       });
       if (!autoApprove) {
-        await this.notifyApprover(tx, employeeId, `Новая заявка: ${ABSENCE_LABEL[type] ?? 'отпуск'} ${fmtRange(input.start, input.end)} (${calendarDays(input.start, input.end)} к. д.)`);
+        await this.notifyApprover(tx, employeeId, `Новая заявка на отпуск ${fmtRange(input.start, input.end)} (${calendarDays(input.start, input.end)} к. д.)${type !== 'vacation' ? ` · ${ABSENCE_LABEL[type]}` : ''}`);
       }
       return created;
     });
