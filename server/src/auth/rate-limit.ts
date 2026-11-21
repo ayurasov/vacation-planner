@@ -13,8 +13,9 @@ import { ProblemException } from '../infra/problems';
 import { LoginJournal } from './login-journal.service';
 import { clientInfo } from './client-info';
 
-export const MAX_PER_LOGIN = 10;
-export const MAX_PER_ADDRESS = 60;
+// e2e-стенд: входы часты и осознанны — лимит поднят через окружение (prod не меняется)
+export const MAX_PER_LOGIN = Number(process.env.LOGIN_RATE_PER_MINUTE ?? 10);
+export const MAX_PER_ADDRESS = Number(process.env.LOGIN_RATE_PER_MINUTE ? 60 * 4 : 60);
 
 interface Counter { key: string; hits: number; prev: number; elapsed: number }
 
