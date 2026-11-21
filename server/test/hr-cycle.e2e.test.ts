@@ -68,7 +68,9 @@ describe('отзыв из отпуска (ст. 125 ТК РФ)', () => {
       .send({ from: plus(today, 110), comment: 'согласие сотрудника получено письменно' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.end).toBe(plus(today, 109));
-    expect(res.body.history.at(-1).action).toBe('recalled');
+    // История — через GET (в ответе mутации только карточка заявки)
+    const full = await t.http().get(`/api/v1/vacation-requests/${id}`).set(auth(adm));
+    expect(full.body.history.at(-1).action).toBe('recalled');
   });
 });
 
