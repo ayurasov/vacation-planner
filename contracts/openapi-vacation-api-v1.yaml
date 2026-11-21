@@ -1749,6 +1749,158 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
 
+  /vacation-requests/{id}/recall:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [vacation-requests]
+      operationId: recallVacationRequest
+      summary: Отзыв из отпуска с даты (ст. 125 ТК РФ; кадровая служба/администратор)
+      description: >-
+        Согласованный отпуск сокращается: конечная дата становится from − 1, неиспользованные дни
+        возвращаются в баланс. Требуется согласие сотрудника — его фиксирует комментарий. Аудит
+        action=recalled; сотрудник получает уведомление.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, comment]
+              properties:
+                from: { type: string, format: date, description: 'Первый отзываемый день; отпуск до from − 1 остаётся' }
+                comment: { type: string, minLength: 3, maxLength: 1000, description: 'Основание и согласие сотрудника' }
+      responses:
+        '200':
+          description: Отпуск сокращён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VacationRequest' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+
+  /reports/t6:
+    get:
+      tags: [reports]
+      operationId: exportT6
+      summary: Приказ о предоставлении отпуска по форме Т-6 (XLSX; кадровая служба)
+      description: >-
+        ОКУД 0301005. Период работы — календарный год заявки; зачётом периода «А» идут календарные дни
+        заявки, «Б» — дни вида отсутствия, отличного от ежегодного. Реквизиты организации — из правил.
+        report.exported в аудите.
+      parameters:
+        - { name: request, in: query, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: XLSX-файл
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /reports/compensation:
+    get:
+      tags: [reports]
+      operationId: compensationReport
+      summary: 'Компенсация за неиспользованный отпуск при увольнении (ст. 127 ТК РФ; кадровая служба)'
+      description: >-
+        Остаток и задолженность по дням на дату; среднедневной заработок передаётся параметром —
+        расчёт среднего заработка вне системы. XLSX с расчётом; report.exported в аудите.
+      parameters:
+        - { name: employee, in: query, required: true, schema: { type: integer } }
+        - { name: rate, in: query, required: true, schema: { type: number, minimum: 0 }, description: 'Среднедневной заработок, ₽' }
+        - { name: on, in: query, schema: { type: string, format: date }, description: 'Дата расчёта; по умолчанию сегодня' }
+      responses:
+        '200':
+          description: XLSX-файл
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /analytics/carry-over:
+    get:
+      tags: [analytics]
+      operationId: carryOverReport
+      summary: 'Реестр перенесённых дней: сколько сгорит к концу срока (кадровая служба)'
+      description: >-
+        Перенос с прошлых лет, использовано и сгорит — по правилу carryOverMonths. Пустой перенос
+        не попадает в список. Проверки ГИТ — выгрузкой за период.
+      parameters:
+        - { name: year, in: query, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+      responses:
+        '200':
+          description: Реестр
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  year: { type: integer }
+                  carryOverMonths: { type: integer }
+                  burnDate: { type: string, format: date, description: 'Дата сгорания остатка переноса' }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        employee: { type: integer }
+                        name: { type: string }
+                        dept: { type: string }
+                        carryOver: { type: number }
+                        used: { type: number }
+                        planned: { type: number }
+                        burns: { type: number }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /org/ad-sync/preview:
+    post:
+      tags: [org]
+      operationId: adSyncPreview
+      summary: План синхронизации с Active Directory — без записи
+      description: >-
+        Читает записи из каталога (конфигурация — переменные окружения AD_URL, AD_BIND_DN, AD_PASSWORD,
+        AD_BASE_DN, AD_USER_FILTER), сравнивает со структурой и сотрудниками: новые, изменения, кто
+        отсутствует в каталоге (кандидаты на деактивацию — только заведённые из AD). До настройки —
+        409 org/ad-not-configured.
+      responses:
+        '200':
+          description: План
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+
+  /org/ad-sync/apply:
+    post:
+      tags: [org]
+      operationId: adSyncApply
+      summary: Применить синхронизацию с Active Directory одной транзакцией
+      description: >-
+        Тем же планом, что и preview: создаёт недостающих, обновляет изменённых, деактивирует
+        отсутствующих (orgSource=ad). Повторный вызов идемпотентен. Аудит action=ad-sync.
+      responses:
+        '200':
+          description: Применённый план
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+
   /reports/notices:
     get:
       tags: [reports, notices]
@@ -2098,7 +2250,9 @@ components:
         employeeDept: { type: [string, 'null'], description: 'Отдел сотрудника (в списках, с v0.5.0)' }
         start: { type: string, format: date }
         end: { type: string, format: date, description: 'Включительно' }
-        type: { type: string, enum: [vacation, maternity], default: vacation }
+        # v1.3.0: больничный, без содержания, учебный и донорский не расходуют дни отпуска;
+        # больничный в согласованный отпуск продлевает его (ст. 124 ТК РФ) — операция /recall
+        type: { type: string, enum: [vacation, sick, unpaid, study, donor, maternity], default: vacation }
         status: { type: string, enum: [pending, approved, rejected, cancelled] }
         pendingDeletion: { type: boolean, description: 'Заявка на удаление одобренного отпуска' }
         changeFrom: { type: object, properties: { start: { type: string, format: date }, end: { type: string, format: date } }, description: 'Прежние даты при переносе' }
@@ -2126,6 +2280,7 @@ components:
         employee: { type: integer, description: 'Не задан — за себя' }
         start: { type: string, format: date }
         end: { type: string, format: date }
+        type: { type: string, enum: [vacation, sick, unpaid, study, donor, maternity], default: vacation }
         comment: { type: string, maxLength: 1000 }
 
     VacationRequestPage:
@@ -2170,7 +2325,7 @@ components:
                     requestId: { type: integer }
                     start: { type: string, format: date }
                     end: { type: string, format: date }
-                    type: { type: string, enum: [vacation, maternity] }
+                    type: { type: string, enum: [vacation, sick, unpaid, study, donor, maternity] }
                     status: { type: string, enum: [pending, approved] }
               workIntervals:
                 type: array
@@ -2383,6 +2538,7 @@ components:
         conflictThreshold: { type: integer, minimum: 20, maximum: 80, description: 'Порог доли отсутствующих в отделе для конфликта, %' }
         timezone: { type: string, default: 'Europe/Moscow' }
         limitPolicy: { type: string, enum: [hard, soft] }
+        carryOverMonths: { type: integer, minimum: 0, maximum: 24, default: 12, description: 'Срок жизни перенесённых дней с 1 января года (0 — перенос не даётся); сверх срока дни сгорают' }
         defaultPlannedDays: { type: integer, default: 28 }
         passwordMinLength: { type: integer, minimum: 8, maximum: 64, default: 8, description: Минимальная длина пароля }
         lockoutThreshold: { type: integer, minimum: 0, maximum: 50, default: 10, description: 'Неудачных попыток входа подряд до блокировки; 0 — без блокировки' }
@@ -2407,6 +2563,7 @@ components:
         conflictThreshold: { type: integer, minimum: 20, maximum: 80 }
         timezone: { type: string }
         limitPolicy: { type: string, enum: [hard, soft] }
+        carryOverMonths: { type: integer, minimum: 0, maximum: 24, default: 12, description: 'Срок жизни перенесённых дней с 1 января года (0 — перенос не даётся); сверх срока дни сгорают' }
         defaultPlannedDays: { type: integer, minimum: 20, maximum: 60 }
         passwordMinLength: { type: integer, minimum: 8, maximum: 64 }
         lockoutThreshold: { type: integer, minimum: 0, maximum: 50, description: '0 или от 3' }

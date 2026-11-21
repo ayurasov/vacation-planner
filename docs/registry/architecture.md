@@ -46,13 +46,13 @@
 <!-- BEGIN:code-metrics -->
 | Показатель | Значение |
 |---|---|
-| Сервер: файлов TypeScript / строк | 92 / 10 098 |
-| Сервер: контроллеров / операций API | 21 / 88 |
-| Модель данных: таблиц / миграций | 24 / 13 |
-| Клиент: файлов TS и Vue / строк | 67 / 18 393 |
+| Сервер: файлов TypeScript / строк | 93 / 10 495 |
+| Сервер: контроллеров / операций API | 21 / 94 |
+| Модель данных: таблиц / миграций | 24 / 14 |
+| Клиент: файлов TS и Vue / строк | 66 / 18 390 |
 | Клиент: экранов | 15 |
-| Тесты сервера: файлов / сценариев | 30 / 246 |
-| Тесты клиента (модульные и e2e): файлов / сценариев | 23 / 123 |
+| Тесты сервера: файлов / сценариев | 31 / 253 |
+| Тесты клиента (модульные и e2e): файлов / сценариев | 22 / 119 |
 <!-- END:code-metrics -->
 
 | Показатель | Значение |
@@ -336,7 +336,7 @@ REST API v1 доступен по префиксу `/api/v1`; обмен — JSO
 Полный каталог операций сформирован из контракта; права по ролям — подраздел «Модель авторизации» раздела «Информационная безопасность», права на каждое действие — матрица прав документа 2 «Спецификация API v1».
 
 <!-- BEGIN:api-catalog -->
-Всего операций: **88** в 72 путях; формат — JSON, ошибки — `application/problem+json`.
+Всего операций: **94** в 78 путях; формат — JSON, ошибки — `application/problem+json`.
 
 **Вход и сессии** (13)
 
@@ -423,7 +423,7 @@ REST API v1 доступен по префиксу `/api/v1`; обмен — JSO
 | DELETE | `/api/v1/employees/{id}/work-overrides/{date}` | Снять исключение — на дату снова действует недельный шаблон (с v0.3.0) | `deleteWorkOverride` |
 | GET | `/api/v1/schedule` | График отпусков и режимов за период | `getSchedule` |
 
-**Заявки на отпуск** (7)
+**Заявки на отпуск** (8)
 
 | Метод | Путь | Назначение | Операция |
 |---|---|---|---|
@@ -434,6 +434,7 @@ REST API v1 доступен по префиксу `/api/v1`; обмен — JSO
 | DELETE | `/api/v1/vacation-requests/{id}` | Отменить свою pending-заявку или запросить удаление approved | `cancelVacationRequest` |
 | POST | `/api/v1/vacation-requests/{id}/approve` | Согласовать (руководитель сотрудника или администратор) | `approveVacationRequest` |
 | POST | `/api/v1/vacation-requests/{id}/reject` | Отклонить с обязательным комментарием | `rejectVacationRequest` |
+| POST | `/api/v1/vacation-requests/{id}/recall` | Отзыв из отпуска с даты (ст. 125 ТК РФ; кадровая служба/администратор) | `recallVacationRequest` |
 
 **Справочники** (12)
 
@@ -482,7 +483,7 @@ REST API v1 доступен по префиксу `/api/v1`; обмен — JSO
 | POST | `/api/v1/imports/employees` | Импорт сотрудников и остатков — предпросмотр или применение | `importEmployees` |
 | GET | `/api/v1/imports/employees/template` | Шаблон XLSX для импорта сотрудников | `getImportTemplate` |
 
-**org** (5)
+**org** (7)
 
 | Метод | Путь | Назначение | Операция |
 |---|---|---|---|
@@ -491,6 +492,8 @@ REST API v1 доступен по префиксу `/api/v1`; обмен — JSO
 | GET | `/api/v1/org/employees/export` | Сотрудники — CSV или JSON podelu.employees с полями отпусков | `exportOrgEmployees` |
 | POST | `/api/v1/org/employees/import` | Загрузка сотрудников с решением коллизий — план или применение одной транзакцией | `importOrgEmployees` |
 | POST | `/api/v1/org/import/csv` | Быстрый импорт CSV: сотрудник → подразделение, руководитель; файл главнее | `importOrgCsv` |
+| POST | `/api/v1/org/ad-sync/preview` | План синхронизации с Active Directory — без записи | `adSyncPreview` |
+| POST | `/api/v1/org/ad-sync/apply` | Применить синхронизацию с Active Directory одной транзакцией | `adSyncApply` |
 
 **events** (2)
 
@@ -499,18 +502,21 @@ REST API v1 доступен по префиксу `/api/v1`; обмен — JSO
 | POST | `/api/v1/events/ticket` | Билет на поток событий (60 секунд) | `getEventsTicket` |
 | GET | `/api/v1/events` | Поток событий (text/event-stream) | `streamEvents` |
 
-**Отчёты** (3)
+**Отчёты** (5)
 
 | Метод | Путь | Назначение | Операция |
 |---|---|---|---|
 | GET | `/api/v1/reports/vacations` | Выгрузка отпусков за период (XLSX) | `exportVacations` |
 | GET | `/api/v1/reports/t7` | График отпусков по унифицированной форме Т-7 (XLSX; кадровая служба) | `exportT7` |
+| GET | `/api/v1/reports/t6` | Приказ о предоставлении отпуска по форме Т-6 (XLSX; кадровая служба) | `exportT6` |
+| GET | `/api/v1/reports/compensation` | Компенсация за неиспользованный отпуск при увольнении (ст. 127 ТК РФ; кадровая служба) | `compensationReport` |
 | GET | `/api/v1/reports/notices` | Журнал извещений за период (XLSX; кадровая служба, администратор) | `exportNotices` |
 
-**Аналитика** (4)
+**Аналитика** (5)
 
 | Метод | Путь | Назначение | Операция |
 |---|---|---|---|
+| GET | `/api/v1/analytics/carry-over` | Реестр перенесённых дней: сколько сгорит к концу срока (кадровая служба) | `carryOverReport` |
 | GET | `/api/v1/analytics/departments` | Отделы, доступные пользователю для аналитики (с v0.3.0) | `listAnalyticsDepartments` |
 | GET | `/api/v1/analytics/overview` | Нагрузка отдела по месяцам, периоды конфликтов, распределение дней, выводы (с v0.3.0) | `getDepartmentOverview` |
 | GET | `/api/v1/analytics/team` | Состав отдела или проекта на дату — офис, удалёнка, отпуск, выходной (с v0.3.0) | `getTeamToday` |
@@ -849,6 +855,7 @@ REST API v1 доступен по префиксу `/api/v1`; обмен — JSO
 | `login_retention_days` | Int |  |  |
 | `escalation_days` | Int |  |  |
 | `notice_days` | Int |  |  |
+| `carry_over_months` | Int |  |  |
 | `org_name` | String | null |  |
 | `org_okpo` | String | null |  |
 | `head_position` | String | null |  |

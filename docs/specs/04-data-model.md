@@ -179,6 +179,7 @@
 | `login_retention_days` | Int |  |  |
 | `escalation_days` | Int |  |  |
 | `notice_days` | Int |  |  |
+| `carry_over_months` | Int |  |  |
 | `org_name` | String | null |  |
 | `org_okpo` | String | null |  |
 | `head_position` | String | null |  |

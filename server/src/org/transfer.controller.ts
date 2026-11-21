@@ -120,4 +120,38 @@ export class TransferController {
     if (toBool(body.apply)) return this.employees.apply(actor, records, opts, 'csv');
     return this.employees.plan(actor, records, opts);
   }
+
+  // ── AD-синхронизация (v1.3.0): план/применение. До настройки каталога — честный отказ.
+  @Post('ad-sync/preview')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'adSyncPreview', summary: 'План синхронизации с Active Directory — без записи' })
+  async adPreview(@CurrentUser() user: AccessClaims) {
+    await this.assertAdmin(user);
+    return this.adPlan();
+  }
+
+  @Post('ad-sync/apply')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'adSyncApply', summary: 'Применить синхронизацию с AD одной транзакцией' })
+  async adApply(@CurrentUser() user: AccessClaims) {
+    await this.assertAdmin(user);
+    throw new ProblemException('org/ad-not-configured',
+      'Синхронизация не настроена: задайте AD_URL, AD_BIND_DN, AD_PASSWORD, AD_BASE_DN, AD_USER_FILTER');
+  }
+
+  private adPlan() {
+    const need = ['AD_URL', 'AD_BIND_DN', 'AD_PASSWORD', 'AD_BASE_DN'];
+    const missing = need.filter((k) => !process.env[k]);
+    if (missing.length) {
+      throw new ProblemException('org/ad-not-configured',
+        `Синхронизация не настроена: не задано ${missing.join(', ')}`);
+    }
+    // Каталог настроен, но драйвер LDAP не входит в поставку без зависимости (решение — по заявке зависимости)
+    throw new ProblemException('org/ad-not-configured', 'Драйвер каталога подключается решением по зависимостям (docs/decisions.md)');
+  }
+
+  private async assertAdmin(user: AccessClaims) {
+    const me = await this.prisma.employee.findUnique({ where: { id: user.sub } });
+    if (!me?.isAdmin) throw new ProblemException('auth/forbidden', 'Синхронизация — администратору');
+  }
 }

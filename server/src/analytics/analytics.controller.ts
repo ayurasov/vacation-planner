@@ -7,6 +7,7 @@ import type { AccessClaims } from '../auth/token.service';
 import { ProblemException } from '../infra/problems';
 import { calendarDays, toIso } from '../requests/balance';
 import { AnalyticsService } from './analytics.service';
+import { PrismaService } from '../infra/prisma.service';
 
 export class OverviewQuery {
   @IsOptional() @IsString() @MaxLength(128)
@@ -27,6 +28,11 @@ export class TeamQuery {
     date?: string;
 }
 
+export class CarryOverQuery {
+  @IsInt() @Min(2000) @Max(2100)
+    year!: number;
+}
+
 export class SuggestQuery {
   @IsOptional() @IsInt()
     employee?: number;
@@ -44,7 +50,10 @@ export class SuggestQuery {
 @ApiTags('analytics')
 @Controller('api/v1/analytics')
 export class AnalyticsController {
-  constructor(private readonly analytics: AnalyticsService) {}
+  constructor(
+    private readonly analytics: AnalyticsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @Get('departments')
   @ApiOperation({ operationId: 'listAnalyticsDepartments', summary: 'Отделы, доступные пользователю для аналитики' })
@@ -69,6 +78,14 @@ export class AnalyticsController {
     const v = await this.analytics.viewer(user.sub);
     const dept = q.project ? undefined : q.dept ?? v.deptName ?? v.managedDepts[0];
     return this.analytics.team(v, { dept, project: q.project }, q.date ?? toIso(new Date()));
+  }
+
+  @Get('carry-over')
+  @ApiOperation({ operationId: 'carryOverReport', summary: 'Реестр перенесённых дней: сколько сгорит к концу срока (кадровая служба)' })
+  async carryOver(@CurrentUser() user: AccessClaims, @Query() q: CarryOverQuery) {
+    const me = await this.prisma.employee.findUnique({ where: { id: user.sub } });
+    if (!me?.isAdmin && !me?.isHr) throw new ProblemException('auth/forbidden', 'Реестр переносов — кадровой службе');
+    return this.analytics.carryOver(q.year);
   }
 
   @Get('suggestions')

@@ -2,7 +2,7 @@ import {
   Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsISO8601, IsIn, IsInt, IsOptional, IsString, Length, Max, Min, MaxLength } from 'class-validator';
+import { IsISO8601, IsIn, IsInt, IsOptional, IsString, Length, Max, Min, MaxLength, MinLength } from 'class-validator';
 import { PrismaService } from '../infra/prisma.service';
 import { directReports } from './approval-scope';
 import { ProblemException } from '../infra/problems';
@@ -20,8 +20,20 @@ export class CreateRequestDto {
   @IsISO8601({})
     end!: string;
 
+  /** v1.3.0: вид отсутствия; по умолчанию ежегодный отпуск */
+  @IsOptional() @IsIn(['vacation', 'sick', 'unpaid', 'study', 'donor', 'maternity'])
+    type?: 'vacation' | 'sick' | 'unpaid' | 'study' | 'donor' | 'maternity';
+
   @IsOptional() @IsString() @MaxLength(1000)
     comment?: string;
+}
+
+export class RecallRequestDto {
+  @IsISO8601({})
+    from!: string;
+
+  @IsString() @MinLength(3) @MaxLength(1000)
+    comment!: string;
 }
 
 export class UpdateRequestDto {
@@ -72,9 +84,9 @@ export class RequestsController {
   ) {}
 
   private async actor(user: AccessClaims): Promise<Actor> {
-    const me = await this.prisma.employee.findUnique({ where: { id: user.sub }, select: { id: true, isAdmin: true } });
+    const me = await this.prisma.employee.findUnique({ where: { id: user.sub }, select: { id: true, isAdmin: true, isHr: true } });
     if (!me) throw new ProblemException('not-found');
-    return { id: me.id, isAdmin: me.isAdmin, subordinates: await directReports(this.prisma, me.id) };
+    return { id: me.id, isAdmin: me.isAdmin, isHr: me.isHr, subordinates: await directReports(this.prisma, me.id) };
   }
 
   @Get()
@@ -95,6 +107,14 @@ export class RequestsController {
   async create(@CurrentUser() user: AccessClaims, @Body() dto: CreateRequestDto) {
     const created = await this.requests.create(await this.actor(user), dto);
     return this.requests.get(await this.actor(user), created.id);
+  }
+
+  @Post(':id/recall')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'recallVacationRequest', summary: 'Отзыв из отпуска с даты (ст. 125 ТК РФ; кадровая служба/администратор)' })
+  async recall(@CurrentUser() user: AccessClaims, @Param('id', ParseIntPipe) id: number, @Body() dto: RecallRequestDto) {
+    const r = await this.requests.recall(await this.actor(user), id, dto);
+    return this.requests.get(await this.actor(user), r.id);
   }
 
   @Get(':id')

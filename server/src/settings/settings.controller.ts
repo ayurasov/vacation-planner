@@ -43,6 +43,7 @@ export class SettingsUpdateDto {
   // Извещение о начале отпуска (v0.6.0): за сколько дней; по ст. 123 ТК РФ — не меньше двух недель
   @IsOptional() @IsInt() @Min(14) @Max(60)
     noticeDays?: number;
+    carryOverMonths?: number;
 
   // Реквизиты и подписанты формы Т-7 (v0.6.0); пустая строка — очистить
   @IsOptional() @IsString() @MaxLength(300)
@@ -77,7 +78,7 @@ const REQUISITES = ['orgName', 'orgOkpo', 'headPosition', 'headName', 'hrHeadPos
 type SettingsView = {
   id: number; conflictThreshold: number; timezone: string; limitPolicy: string; defaultPlannedDays: number;
   passwordMinLength: number; lockoutThreshold: number; lockoutMinutes: number; loginRetentionDays: number;
-  escalationDays: number; noticeDays: number;
+  escalationDays: number; noticeDays: number; carryOverMonths: number;
   orgName: string | null; orgOkpo: string | null; headPosition: string | null; headName: string | null;
   hrHeadPosition: string | null; hrHeadName: string | null;
   unitKinds: UnitKind[]; orgMaxDepth: number;
@@ -101,7 +102,7 @@ export class SettingsController {
       limitPolicy: s.limitPolicy, defaultPlannedDays: s.defaultPlannedDays,
       passwordMinLength: s.passwordMinLength, lockoutThreshold: s.lockoutThreshold,
       lockoutMinutes: s.lockoutMinutes, loginRetentionDays: s.loginRetentionDays,
-      escalationDays: s.escalationDays, noticeDays: s.noticeDays,
+      escalationDays: s.escalationDays, noticeDays: s.noticeDays, carryOverMonths: s.carryOverMonths,
       orgName: s.orgName, orgOkpo: s.orgOkpo, headPosition: s.headPosition, headName: s.headName,
       hrHeadPosition: s.hrHeadPosition, hrHeadName: s.hrHeadName,
       unitKinds: validUnitKinds(s.unitKinds) ?? [...DEFAULT_UNIT_KINDS], orgMaxDepth: s.orgMaxDepth,
@@ -117,7 +118,7 @@ export class SettingsController {
       limitPolicy: s.limitPolicy, defaultPlannedDays: s.defaultPlannedDays,
       passwordMinLength: s.passwordMinLength, lockoutThreshold: s.lockoutThreshold,
       lockoutMinutes: s.lockoutMinutes, loginRetentionDays: s.loginRetentionDays,
-      escalationDays: s.escalationDays, noticeDays: s.noticeDays,
+      escalationDays: s.escalationDays, noticeDays: s.noticeDays, carryOverMonths: s.carryOverMonths,
       orgName: s.orgName, orgOkpo: s.orgOkpo, headPosition: s.headPosition, headName: s.headName,
       hrHeadPosition: s.hrHeadPosition, hrHeadName: s.hrHeadName,
       unitKinds: s.unitKinds, orgMaxDepth: s.orgMaxDepth,
@@ -149,6 +150,9 @@ export class SettingsController {
   async update(@CurrentUser() user: AccessClaims, @Body() dto: SettingsUpdateDto) {
     const me = await this.prisma.employee.findUnique({ where: { id: user.sub } });
     if (!me?.isAdmin) throw new ProblemException('auth/forbidden');
+    if (dto.carryOverMonths !== undefined && (dto.carryOverMonths < 0 || dto.carryOverMonths > 24)) {
+      throw new ProblemException('validation/invalid-field', 'Срок переноса — 0–24 месяцев');
+    }
     if (dto.lockoutThreshold !== undefined && dto.lockoutThreshold > 0 && dto.lockoutThreshold < 3) {
       throw new ProblemException('validation/invalid-field', 'Блокировка — после 3 и более неудачных попыток или 0 (без блокировки)');
     }
