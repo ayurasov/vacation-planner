@@ -2,7 +2,7 @@
 // руководитель — свой отдел. Без логинов и паролей (docs/specs/02-api-spec.md).
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsISO8601 } from 'class-validator';
+import { IsISO8601, IsInt, IsNumber, IsOptional } from 'class-validator';
 import type { Response } from 'express';
 import ExcelJS from 'exceljs';
 import { Prisma } from '@prisma/client';
@@ -16,6 +16,22 @@ import { calendarDays, vacationDays } from '../requests/balance';
 import type { AccessClaims } from '../auth/token.service';
 import { buildCompensation, buildT6 } from './t6';
 import { ABSENCE_LABEL } from '../requests/requests.service';
+
+export class T6Query {
+  @IsInt()
+    request!: number;
+}
+
+export class CompensationQuery {
+  @IsInt()
+    employee!: number;
+
+  @IsNumber()
+    rate!: number;
+
+  @IsOptional() @IsISO8601()
+    on?: string;
+}
 
 export class ReportQuery {
   @IsISO8601({})
@@ -215,9 +231,6 @@ export class ReportsController {
     return { entitlement, used, pending: 0, remaining: Math.max(0, entitlement - used) };
   }
 }
-
-export class T6Query { request!: number }
-export class CompensationQuery { employee!: number; rate!: number; on?: string }
 
 interface ExportRow { name: string; position: string | null; dept_id: number | null; s: string; e: string; status: string; type: string; comment: string | null }
 
