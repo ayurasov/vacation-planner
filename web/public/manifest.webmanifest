@@ -1,0 +1,13 @@
+{
+  "name": "Планировщик отпусков",
+  "short_name": "Отпуска",
+  "description": "Корпоративный планировщик отпусков: график, заявки, согласование",
+  "lang": "ru",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#4f7cff",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -6,12 +6,16 @@ import { useNotificationsStore } from '@/stores/notifications';
 import { useApprovalsStore } from '@/stores/approvals';
 import { useLiveStore } from '@/stores/live';
 import { onSessionLost, subscribeLive } from '@/api/client';
+import { handleGlobalHotkey } from '@/lib/hotkeys';
 import AppSidebar from '@/components/layout/AppSidebar.vue';
 import AppTopBar from '@/components/layout/AppTopBar.vue';
 import ToastHost from '@/components/common/ToastHost.vue';
 import ConfirmHost from '@/components/common/ConfirmHost.vue';
 
 const auth = useAuthStore();
+
+// Горячие клавиши приложения (v1.4.0): «/» — фокус поиска
+document.addEventListener('keydown', handleGlobalHotkey);
 const notifications = useNotificationsStore();
 const approvals = useApprovalsStore();
 const live = useLiveStore();

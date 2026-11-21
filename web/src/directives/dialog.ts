@@ -24,6 +24,19 @@ function onKey(e: KeyboardEvent): void {
     top.close();
     return;
   }
+  // Ctrl/Cmd+Enter — подтвердить окно: главная действующая кнопка (v1.4.0, по образцу «По Делу»).
+  // Кнопки подтверждения ищем в порядке приоритета: submit, btn-danger (опасное подтверждение), btn-primary.
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    const buttons = focusables(top.el).filter((x): x is HTMLButtonElement => x.tagName === 'BUTTON' && !(x as HTMLButtonElement).disabled);
+    const primary = buttons.find((x) => x.type === 'submit')
+      ?? buttons.find((x) => x.classList.contains('btn-danger'))
+      ?? buttons.find((x) => x.classList.contains('btn-primary'));
+    if (primary && !primary.disabled) {
+      e.preventDefault();
+      primary.click();
+    }
+    return;
+  }
   if (e.key !== 'Tab') return;
   const items = focusables(top.el);
   if (!items.length) return;
