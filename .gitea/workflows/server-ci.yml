@@ -30,9 +30,11 @@ on:
     branches: [main, 'v*']
   workflow_dispatch:
 
+# Один прогон конвейера на стенд: у job-сервисов общий docker-DNS, параллельные
+# прогоны делят одноимённые базы (моргации — в одну, seed — в другую). Очередь вместо гонки.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: vp-stand-pipeline
+  cancel-in-progress: false
 
 permissions:
   contents: read

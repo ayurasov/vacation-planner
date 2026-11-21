@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# За той же очередью конвейера: seed и deploy не пишут в стенд одновременно
+concurrency:
+  group: vp-stand-pipeline
+  cancel-in-progress: false
+
 defaults:
   run:
     shell: sh
