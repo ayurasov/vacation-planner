@@ -115,7 +115,7 @@ export class RequestsController {
   @ApiOperation({ operationId: 'recallVacationRequest', summary: 'Отзыв из отпуска с даты (ст. 125 ТК РФ; кадровая служба/администратор)' })
   async recall(@CurrentUser() user: AccessClaims, @Param('id', ParseIntPipe) id: number, @Body() dto: RecallRequestDto) {
     const staff = await assertStaff(this.prisma, user, 'hr');
-    const r = await this.requests.recall({ id: staff.id, isAdmin: staff.role === 'admin', isHr: true, subordinates: [] }, id, dto);
+    const r = await this.requests.recall({ id: staff.id, isAdmin: staff.isAdmin, isHr: staff.isHr, subordinates: [] }, id, dto);
     return this.requests.get(await this.actor(user), r.id);
   }
 
