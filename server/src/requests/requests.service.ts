@@ -322,7 +322,7 @@ export class RequestsService {
   }
 
   // ── Отзыв из отпуска (v1.3.0, ст. 125 ТК РФ) ──
-  async recall(actor: Actor, id: number, input: { from: string; comment: string }): Promise<VacationRequest> {
+  async recall(actor: Actor, id: number, input: { from: string; comment: string }): Promise<ReturnType<typeof publicView>> {
     if (!actor.isAdmin && !actor.isHr) throw new ProblemException('auth/forbidden', 'Отзыв оформляет кадровая служба или администратор');
     const r = await this.mustExist(id);
     if (r.status !== 'approved' || r.pendingDeletion) throw new ProblemException('stale-state', 'Отозвать можно только согласованный отпуск');
