@@ -1,0 +1,16 @@
+# Концы строк: в репозитории и рабочей копии — LF. Без этого файла рабочая копия,
+# скопированная с Windows (CRLF), показывает в git status все ~480 файлов
+# «изменёнными» (по +103000 строк в обе стороны) и шумит в каждом ревью.
+* text=auto eol=lf
+
+# Двоичные форматы — без нормализации и дельф
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.webm binary
+*.gz binary

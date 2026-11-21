@@ -7,7 +7,25 @@ test.describe.configure({ mode: 'serial' });
 let page: Page;
 const year = new Date().getFullYear() + 1;
 
-test.beforeAll(async ({ browser }) => {
+/** Пароль для сброса в тесте ниже — им же спасаемся, если прошлый прогон
+ *  оборвался между сбросом и восстановлением (учётка «зависла» на нём). */
+const TEMP_PASSWORD = 'e2e-temp-password-1';
+const BUDYLINA = { login: 'budylina.sb', password: 'iXAsTk8P' };
+
+async function ensureEmployeePassword(request: import('@playwright/test').APIRequestContext): Promise<void> {
+  const probe = await request.post('/api/v1/auth/login', { data: { login: BUDYLINA.login, password: BUDYLINA.password } });
+  if (probe.ok()) return;
+  const stuck = await request.post('/api/v1/auth/login', { data: { login: BUDYLINA.login, password: TEMP_PASSWORD } });
+  if (!stuck.ok()) return; // причина другая (например, блокировка) — тест сам покажет
+  const { accessToken } = (await stuck.json()) as { accessToken: string };
+  await request.post('/api/v1/auth/password', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    data: { oldPassword: TEMP_PASSWORD, newPassword: BUDYLINA.password },
+  });
+}
+
+test.beforeAll(async ({ browser, request }) => {
+  await ensureEmployeePassword(request);
   page = await browser.newPage();
   await login(page, HR);
 });
@@ -74,7 +92,7 @@ test('импорт: предпросмотр показывает новых, и
 });
 
 test('сброс пароля: открытая вкладка сотрудника сама уходит на экран входа', async ({ browser, request }) => {
-  const employee = { login: 'budylina.sb', password: 'iXAsTk8P' };
+  const employee = { ...BUDYLINA };
   const ctx = await browser.newContext();
   const tab = await ctx.newPage();
   await login(tab, { ...employee, name: '' });
@@ -89,12 +107,20 @@ test('сброс пароля: открытая вкладка сотрудни�
     await expect(tab).toHaveURL(/\/login\?ended=1/, { timeout: 20000 });
     await expect(tab.getByRole('alert')).toContainText('Сеанс завершён');
   } finally {
-    // Пароль от кадровой службы одноразовый (v0.6.0): сотрудник сам возвращает свой прежний пароль
-    const once = await (await request.post('/api/v1/auth/login', { data: { login: employee.login, password: 'e2e-temp-password-1' } })).json();
-    await request.post('/api/v1/auth/password', {
-      headers: { Authorization: `Bearer ${once.accessToken}` },
-      data: { oldPassword: 'e2e-temp-password-1', newPassword: employee.password },
-    });
+    // Пароль от кадровой службы одноразовый (v0.6.0): сотрудник сам возвращает свой прежний
+    // пароль. Лимит входа (10/мин на логин) может отвергнуть вход — иначе учётка
+    // «зависнет» на временном пароле; beforeAll следующего прогона её вылечит,
+    // но пробуем вернуть сразу, с повторами.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const once = await request.post('/api/v1/auth/login', { data: { login: employee.login, password: TEMP_PASSWORD } });
+      if (!once.ok()) { await page.waitForTimeout(7000); continue; }
+      const restored = await request.post('/api/v1/auth/password', {
+        headers: { Authorization: `Bearer ${(await once.json()).accessToken}` },
+        data: { oldPassword: TEMP_PASSWORD, newPassword: employee.password },
+      });
+      if (restored.ok()) break;
+      await page.waitForTimeout(7000);
+    }
     await ctx.close();
   }
 });

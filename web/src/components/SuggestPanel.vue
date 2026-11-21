@@ -105,15 +105,27 @@ onMounted(() => {
       >
         Подходящих окон нет: в эти даты отдел уже слишком загружен. Расширьте период или сократите длительность.
       </p>
+      <p
+        v-else
+        class="soft small suggest-order"
+      >
+        Лучшие окна сверху: меньше нагрузки на отдел, праздники внутри удлиняют отдых, старт с понедельника.
+      </p>
       <button
-        v-for="s in result.items"
+        v-for="(s, i) in result.items"
         :key="s.start"
         type="button"
         class="option"
+        :class="{ best: i === 0 }"
         @click="emit('pick', s.start, s.end)"
       >
         <div class="option-main">
           <strong>{{ fmtRange(s.start, s.end) }}</strong>
+          <span
+            v-if="i === 0"
+            class="badge badge-success best-badge"
+            title="Максимальная оценка: нагрузка на отдел, праздники, день старта"
+          >Лучший выбор</span>
           <span class="soft small">
             {{ s.calendarDays }} {{ plural(s.calendarDays, ['день', 'дня', 'дней']) }} отдыха<template v-if="s.holidays">
               · из них {{ s.holidays }} {{ plural(s.holidays, ['праздник', 'праздника', 'праздников']) }}
@@ -231,5 +243,19 @@ onMounted(() => {
   .option {
     grid-template-columns: 1fr;
   }
+}
+
+/* Первый вариант — лучший по оценке сервера (v1.2.0, эпик 4) */
+.option.best {
+  border-color: var(--color-success, #2e9e5b);
+}
+
+.best-badge {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.suggest-order {
+  margin: 0 0 8px;
 }
 </style>

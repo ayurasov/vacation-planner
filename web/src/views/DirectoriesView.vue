@@ -13,6 +13,12 @@ import HelpLink from '@/components/common/HelpLink.vue';
 import { vDialog } from '@/directives/dialog';
 import { DEFAULT_UNIT_KINDS, indented, subtreeIds } from '@/lib/departments';
 
+/** Люди во всей ветке подразделения (v1.2.0): свои + вложенные — как в «По Делу». */
+function branchCount(item: { id: number; headcount: number }): number {
+  const ids = subtreeIds(departments.value, item.id);
+  return departments.value.filter((d) => ids.has(d.id)).reduce((n, d) => n + (d.headcount ?? 0), 0);
+}
+
 interface Project { id: number; name: string; managerId: number | null; managerName?: string | null; headcount: number }
 type Tab = 'departments' | 'projects' | 'calendar';
 
@@ -403,8 +409,13 @@ onMounted(() => {
                   class="badge badge-warning"
                 >не назначен</span>
               </td>
-              <td class="num">
-                {{ item.headcount }}
+              <td
+                class="num"
+                :title="branchCount(item) !== item.headcount ? `Свои: ${item.headcount} · во всей ветке: ${branchCount(item)}` : ''"
+              >
+                {{ item.headcount }}<template v-if="branchCount(item) !== item.headcount">
+                  <span class="soft"> / {{ branchCount(item) }}</span>
+                </template>
               </td>
               <td class="actions">
                 <div class="row-actions">

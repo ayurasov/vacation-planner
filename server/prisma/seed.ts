@@ -61,14 +61,18 @@ async function main() {
     await prisma.productionCalendar.upsert({ where: { year: c.year }, update: {}, create: c });
   }
 
-  // Отделы и руководители
-  const deptNames: string[] = snapshot.departments ?? [];
+  // Отделы и руководители. Демо-структура — дерево (v1.2.0, эпик 6): элемент списка —
+  // либо имя, либо узел с детьми; сотрудники привязаны к листьям, имена листьев уникальны
+  type DeptNode = string | { name: string; children?: DeptNode[] };
   const deptIds = new Map<string, number>();
-  for (const name of deptNames) {
-    // Демо-структура плоская: отделы на верхнем уровне (названия уникальны среди соседей, v1.1.0)
-    const d = await prisma.department.findFirst({ where: { name, parentId: null } }) ?? await prisma.department.create({ data: { name } });
+  async function ensureDept(node: DeptNode, parentId: number | null): Promise<void> {
+    const name = typeof node === 'string' ? node : node.name;
+    const existing = await prisma.department.findFirst({ where: { name, parentId } });
+    const d = existing ?? await prisma.department.create({ data: { name, parentId } });
     deptIds.set(name, d.id);
+    if (typeof node !== 'string') for (const child of node.children ?? []) await ensureDept(child, d.id);
   }
+  for (const node of (snapshot.departments ?? []) as DeptNode[]) await ensureDept(node, null);
 
   // Проекты (легаси-идентификаторы сохраняются)
   const legacyProjects: Array<{ id: number; name: string; managerId?: number | null }> = snapshot.projects ?? [];

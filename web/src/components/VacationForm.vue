@@ -18,6 +18,8 @@ const props = defineProps<{
   balance?: Balance | null;
   editing?: VacationRequest | null;
   employees?: Employee[];
+  /** Стартовая дата от календаря месяца (v1.2.0, эпик 7): клик по свободному дню. */
+  initialStart?: string | null;
 }>();
 const emit = defineEmits<{ close: []; saved: [VacationRequest] }>();
 
@@ -26,7 +28,7 @@ const auth = useAuthStore();
 const today = localIso(new Date());
 /** Прошедшие даты разрешены только администратору (сервер проверяет то же). */
 const minDate = computed(() => (auth.isAdmin ? undefined : today));
-const start = ref(props.editing?.start ?? '');
+const start = ref(props.initialStart ?? props.editing?.start ?? '');
 const end = ref(props.editing?.end ?? '');
 const comment = ref(props.editing?.comment ?? '');
 const employeeId = ref<number | null>(props.employees?.length === 1 ? props.employees[0].id : null);
@@ -50,10 +52,30 @@ const total = computed(() => (valid.value ? calendarDays(start.value, end.value)
 const inPeriodHolidays = computed(() => (valid.value ? holidaysIn(start.value, end.value, holidays.value) : []));
 const days = computed(() => (valid.value ? vacationDays(start.value, end.value, holidays.value) : 0));
 
+/**
+ * Баланс года выбранных дат, а не года страницы (v1.2.0). В декабрьской кампании
+ * сотрудник планирует следующий год, глядя на текущий: блокировка «не хватает
+ * дней» по балансу прошедшего года вводила в заблуждение. Догружаем баланс
+ * нужного года; не удалось — считаем по показанному, как раньше.
+ */
+const startYear = computed(() => (start.value ? Number(start.value.slice(0, 4)) : null));
+const otherYearBalance = ref<Balance | null>(null);
+watch(startYear, async (y) => {
+  otherYearBalance.value = null;
+  if (!y || forSubordinate.value || !props.balance || props.balance.year === y) return;
+  try {
+    const meId = auth.me!.employee.id;
+    otherYearBalance.value = await api.get<Balance>(`/employees/${meId}/balance?year=${y}`);
+  } catch { /* нет доступа к балансу года — подсказка по показанному году */ }
+});
+const activeBalance = computed((): Balance | null | undefined =>
+  otherYearBalance.value && startYear.value !== props.balance?.year ? otherYearBalance.value : props.balance);
+
 /** Доступно с учётом заявок на согласовании; при переносе прежние даты освобождаются. */
 const available = computed(() => {
-  if (!props.balance || forSubordinate.value) return null;
-  let a = props.balance.remaining - props.balance.pending;
+  const b = activeBalance.value ?? null;
+  if (!b || forSubordinate.value) return null;
+  let a = b.remaining - b.pending;
   if (props.editing) a += vacationDays(props.editing.start, props.editing.end, holidays.value);
   return Math.round(a * 100) / 100;
 });
@@ -260,7 +282,7 @@ async function submit(): Promise<void> {
               <strong>{{ inPeriodHolidays.length }}</strong>
             </div>
             <div v-if="after !== null">
-              <span>Останется после заявки</span>
+              <span>Останется после заявки{{ activeBalance && startYear && props.balance && startYear !== props.balance.year ? ` (${startYear})` : '' }}</span>
               <strong :class="{ danger: overLimit }">{{ fmtNumber(after) }}</strong>
             </div>
           </div>

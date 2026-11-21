@@ -11,6 +11,10 @@ on:
         description: 'Демо-заявки на согласовании (1 — да, 0 — нет)'
         required: false
         default: '1'
+      wipe:
+        description: 'Пересоздать базу с нуля (1 — стереть данные стенда и засеить заново)'
+        required: false
+        default: '0'
 
 permissions:
   contents: read
@@ -27,6 +31,7 @@ jobs:
       # compose требует секрет при разборе конфигурации (см. server-ci.yml, deploy)
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       DEMO_REQUESTS: ${{ github.event.inputs.demo_requests }}
+      WIPE: ${{ github.event.inputs.wipe }}
     steps:
       - name: Docker CLI и compose
         run: apk add --no-cache docker-cli docker-cli-compose curl
@@ -39,13 +44,24 @@ jobs:
         run: |
           sed -i 's/"80:80"/"8080:80"/' docker-compose.yml
           sed -i '/^    ports:$/{N; /5432:5432/d;}' docker-compose.yml
+      - name: 'Пересоздание базы (wipe=1): стенд стирается и поднимается пустым'
+        if: env.WIPE == '1'
+        run: |
+          docker compose -p vacation-planner --profile full down -v --remove-orphans
+          docker compose -p vacation-planner --profile full up -d --build
+          for i in $(seq 1 60); do
+            curl -sf "http://$(ip route | awk '/default/ {print $3}'):8080/api/v1/employees" > /dev/null 2>&1 && CODE=401 || CODE=000
+            [ "$CODE" = "401" ] && break
+            sleep 2
+          done
+          [ "$CODE" = "401" ] || { echo 'API не поднялся после пересоздания'; exit 1; }
       - name: 'Проверка: база должна быть пустой'
         run: |
           N=$(docker compose -p vacation-planner exec -T postgres psql -U vacation -d vacation -Atqc 'select count(*) from employees')
           echo "Сотрудников в базе: $N"
           if [ "$N" != "0" ]; then
             echo 'База не пуста: seed не идемпотентен, повторный запуск создаст дубли.' >&2
-            echo 'Обновляйте данные через «Импорт и экспорт» или очистите БД вручную.' >&2
+            echo 'Обновляйте данные через «Импорт и экспорт» или запустите этот workflow с wipe=1.' >&2
             exit 1
           fi
       - name: Seed (демо-данные прототипа + демо-заявки)

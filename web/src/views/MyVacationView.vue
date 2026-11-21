@@ -10,6 +10,8 @@ import {
 } from '@/lib/dates';
 import { barsForYear } from '@/lib/schedule';
 import VacationForm from '@/components/VacationForm.vue';
+import MyMonthCalendar from '@/components/MyMonthCalendar.vue';
+import { dayStatuses } from '@/lib/monthgrid';
 import MyNotices from '@/components/MyNotices.vue';
 import PlanningBanner from '@/components/PlanningBanner.vue';
 import HelpLink from '@/components/common/HelpLink.vue';
@@ -30,6 +32,11 @@ const holidays = ref<Set<string>>(new Set());
 const loading = ref(true);
 const error = ref('');
 const formOpen = ref(false);
+// Календарь месяца (эпик 7): стартуем с месяца ближайшего отпуска, навигация — через декабрь
+const formStart = ref<string | null>(null);
+const now = new Date();
+const calY = ref(now.getFullYear());
+const calM = ref(now.getMonth());
 const editing = ref<VacationRequest | null>(null);
 const showArchive = ref(false);
 const banner = ref<InstanceType<typeof PlanningBanner> | null>(null);
@@ -67,6 +74,8 @@ const active = computed(() => requests.value
   .sort((a, b) => a.start.localeCompare(b.start)));
 const archive = computed(() => requests.value.filter((r) => r.status === 'rejected' || r.status === 'cancelled'));
 const next = computed(() => active.value.find((r) => r.status === 'approved' && r.end >= today) ?? null);
+// Календарь открывается на месяце ближайшего отпуска (или текущем)
+watch(next, (n) => { if (n) { calY.value = Number(n.start.slice(0, 4)); calM.value = Number(n.start.slice(5, 7)) - 1; } }, { immediate: true });
 
 const available = computed(() => (balance.value ? Math.round((balance.value.remaining - balance.value.pending) * 100) / 100 : 0));
 /** Доли полосы баланса: использовано / на согласовании / доступно. */
@@ -88,9 +97,26 @@ function days(r: VacationRequest): number {
   return vacationDays(r.start, r.end, holidays.value);
 }
 
-function openCreate(): void {
+function openCreate(startIso: string | null = null): void {
   editing.value = null;
+  formStart.value = startIso;
   formOpen.value = true;
+}
+
+function calShift(delta: number): void {
+  let m = calM.value + delta;
+  let y = calY.value;
+  if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
+  calM.value = m;
+  calY.value = y;
+}
+
+const calStatuses = computed(() => dayStatuses(active.value));
+
+function calPick(iso: string): void {
+  openCreate(iso);
+  calY.value = Number(iso.slice(0, 4));
+  calM.value = Number(iso.slice(5, 7)) - 1;
 }
 
 /** Из приглашения кампании: год кампании и форма новой заявки. */
@@ -178,7 +204,7 @@ onMounted(reload);
           v-if="!isIpsz"
           class="btn btn-primary"
           type="button"
-          @click="openCreate"
+          @click="openCreate()"
         >
           <AppIcon
             name="plus"
@@ -312,6 +338,17 @@ onMounted(reload);
           <div class="card-header">
             <span class="section-title">Год одним взглядом</span>
           </div>
+          <div class="my-cal">
+            <MyMonthCalendar
+              :year="calY"
+              :month="calM"
+              :statuses="calStatuses"
+              :holidays="holidays"
+              @prev="calShift(-1)"
+              @next="calShift(1)"
+              @pick="calPick"
+            />
+          </div>
           <div class="year-strip">
             <div class="year-months">
               <span
@@ -352,7 +389,7 @@ onMounted(reload);
             <button
               class="btn btn-primary"
               type="button"
-              @click="openCreate"
+              @click="openCreate()"
             >
               <AppIcon
                 name="plus"
@@ -461,7 +498,8 @@ onMounted(reload);
       v-if="formOpen"
       :balance="balance"
       :editing="editing"
-      @close="formOpen = false"
+      :initial-start="formStart"
+      @close="formStart = null; formOpen = false"
       @saved="onSaved"
     />
   </div>
@@ -752,6 +790,22 @@ onMounted(reload);
 
   .period {
     flex-wrap: wrap;
+  }
+}
+
+/* Эпик 7: на телефоне лента года нечитаема — месяц-календарь; на десктопе наоборот */
+.my-cal {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .my-cal {
+    display: block;
+    padding: 12px 14px;
+  }
+
+  .year-strip {
+    display: none;
   }
 }
 </style>

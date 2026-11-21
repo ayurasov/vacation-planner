@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { api, type Delegation, type Employee, type Page, type Schedule, type ScheduleEmployee, type VacationRequest } from '@/api/client';
+import { api, type Balance, type Delegation, type Employee, type Page, type Schedule, type ScheduleEmployee, type VacationRequest } from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
 import { useApprovalsStore } from '@/stores/approvals';
 import { useCalendarStore } from '@/stores/calendar';
 import { useUiStore } from '@/stores/ui';
-import { fmtDate, fmtRange, localIso, plural, vacationDays } from '@/lib/dates';
+import { fmtDate, fmtNumber, fmtRange, localIso, plural, vacationDays } from '@/lib/dates';
+import { balanceView, fourteenDayRisk, isMassApprovable, longestPendingStretch, urgencyLabel } from '@/lib/approvals';
 import { shortName } from '@/lib/people';
 import { kindLabel } from '@/lib/requests';
 import AppIcon from '@/components/common/AppIcon.vue';
@@ -32,6 +33,10 @@ const formOpen = ref(false);
 const today = localIso(new Date());
 // Замещение (v0.6.0): чьи заявки в очереди за отсутствующего руководителя
 const deputyFor = ref<Delegation[]>([]);
+// Массовое согласование (v1.2.0): выбранные заявки и балансы сотрудников очереди
+const selected = ref<Set<number>>(new Set());
+const batchBusy = ref(false);
+const balances = ref<Map<string, Balance>>(new Map());
 
 /** Заявка ждёт решения: сколько дней, передана ли вышестоящему (эскалация, v0.6.0). */
 function waitInfo(r: VacationRequest): { days: number; escalated: boolean; toMe: boolean } {
@@ -84,6 +89,76 @@ function deptSize(r: VacationRequest): number {
   return [...people.value.values()].filter((p) => p.dept === me.dept).length;
 }
 
+// ── Массовое согласование и контекст решения (v1.2.0, эпик 1) ──
+
+/** Пригодна ли заявка к «согласовать все без пересечений». */
+const massApprovable = (r: VacationRequest): boolean => isMassApprovable(r, overlaps(r).length);
+
+const safeCount = computed(() => visible.value.filter(massApprovable).length);
+const selectedVisible = computed(() => visible.value.filter((r) => selected.value.has(r.id)));
+
+/** Баланс сотрудника за год начала заявки (не загрузился — не показываем). */
+function balanceOf(r: VacationRequest): Balance | undefined {
+  return r.type === 'vacation' ? balances.value.get(`${r.employee}:${r.start.slice(0, 4)}`) : undefined;
+}
+
+/** Риск ст. 125: согласование оставит год без части ≥14 дней. */
+function risk14(r: VacationRequest): boolean {
+  const b = balanceOf(r);
+  if (!b) return false;
+  const pending = queue.value.filter((x) => x.employee === r.employee && x.type === 'vacation' && !x.pendingDeletion);
+  return fourteenDayRisk(b.hasFourteenDayStretch, longestPendingStretch(pending));
+}
+
+/** Баланс к показу под датами (Map.get — дёшево вызывать из шаблона повторно). */
+function balView(r: VacationRequest): ReturnType<typeof balanceView> | undefined {
+  const b = balanceOf(r);
+  return b ? balanceView(b) : undefined;
+}
+
+function toggle(id: number): void {
+  const next = new Set(selected.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  selected.value = next;
+}
+
+/** Выбрать все заявки текущего списка без пересечений — типовой разгон очереди. */
+function selectSafe(): void {
+  selected.value = new Set(visible.value.filter(massApprovable).map((r) => r.id));
+}
+
+/** Последовательное согласование выбранных: гонки с чужими решениями не роняют пакет. */
+async function approveSelected(): Promise<void> {
+  const list = selectedVisible.value;
+  if (!list.length) return;
+  const answer = await ui.ask({
+    title: `Согласовать ${list.length} ${plural(list.length, ['заявку', 'заявки', 'заявок'])}?`,
+    text: 'Все выбранные — без пересечений с коллегами. Сотрудники получат уведомления.',
+    confirmLabel: 'Согласовать',
+  });
+  if (!answer.ok) return;
+  batchBusy.value = true;
+  let done = 0;
+  const failed: string[] = [];
+  try {
+    for (const r of list) {
+      try {
+        await api.post(`/vacation-requests/${r.id}/approve`, {});
+        done++;
+      } catch {
+        failed.push(shortName(r.employeeName ?? ''));
+      }
+    }
+    selected.value = new Set();
+    if (done) ui.toast(`Согласовано: ${done} ${plural(done, ['заявка', 'заявки', 'заявок'])}`);
+    if (failed.length) ui.toast(`Не согласованы (решите отдельно): ${failed.join(', ')}`, 'error');
+    await reload();
+  } finally {
+    batchBusy.value = false;
+  }
+}
+
 async function reload(): Promise<void> {
   loading.value = true;
   error.value = '';
@@ -125,11 +200,39 @@ async function reload(): Promise<void> {
     }
     people.value = map;
     holidays.value = hol;
+    await loadBalances(items);
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
     loading.value = false;
   }
+}
+
+/**
+ * Балансы сотрудников очереди (v1.2.0): остаток дней виден в момент решения.
+ * Очередь администратора — десятки людей: параллелим по 8, ошибки (например,
+ * 403 на эскалированной заявке) молча пропускаем — карточка живёт без баланса.
+ */
+async function loadBalances(items: VacationRequest[]): Promise<void> {
+  const wanted = new Map<string, { employee: number; year: number }>();
+  for (const r of items) {
+    if (r.type === 'vacation') wanted.set(`${r.employee}:${r.start.slice(0, 4)}`, { employee: r.employee, year: Number(r.start.slice(0, 4)) });
+  }
+  const next = new Map(balances.value);
+  const pairs = [...wanted.values()];
+  for (let i = 0; i < pairs.length; i += 8) {
+    const chunk = pairs.slice(i, i + 8);
+    const loaded = await Promise.all(chunk.map(async (p) => {
+      try {
+        return [`${p.employee}:${p.year}`, await api.get<Balance>(`/employees/${p.employee}/balance?year=${p.year}`)] as const;
+      } catch { return null; }
+    }));
+    for (const x of loaded) if (x) next.set(x[0], x[1]);
+  }
+  balances.value = next;
+  // Выборка живёт в рамках загруженной очереди: убравшихся заявок в ней быть не должно
+  const alive = new Set(items.map((r) => r.id));
+  selected.value = new Set([...selected.value].filter((id) => alive.has(id)));
 }
 
 async function approve(r: VacationRequest): Promise<void> {
@@ -153,6 +256,8 @@ async function reject(r: VacationRequest): Promise<void> {
     danger: true,
     commentMin: 3,
     commentLabel: 'Причина отклонения',
+    // Частые причины в один клик (v1.2.0): текст можно дополнить руками
+    commentPresets: ['Пик нагрузки отдела в эти даты', 'Пересечение с коллегами по отделу', 'Предложите другие даты, эти заняты'],
   });
   if (!answer.ok) return;
   busyId.value = r.id;
@@ -251,6 +356,38 @@ onMounted(() => {
     </div>
 
     <div
+      v-if="!loading && safeCount"
+      class="mass-bar"
+    >
+      <button
+        class="btn"
+        type="button"
+        :disabled="batchBusy"
+        @click="selectSafe"
+      >
+        <AppIcon
+          name="check"
+          :size="14"
+        /> Выбрать без пересечений ({{ safeCount }})
+      </button>
+      <template v-if="selectedVisible.length">
+        <span class="muted small">выбрано {{ selectedVisible.length }}</span>
+        <button
+          class="btn btn-success"
+          type="button"
+          :disabled="batchBusy"
+          @click="approveSelected"
+        >
+          <AppIcon
+            name="check"
+            :size="14"
+          /> Согласовать выбранные ({{ selectedVisible.length }})
+        </button>
+      </template>
+      <span class="muted small mass-hint">Массово — только заявки без пересечений; удаление и материнский отпуск решаются по одному.</span>
+    </div>
+
+    <div
       v-if="error"
       class="banner banner-error"
     >
@@ -289,6 +426,15 @@ onMounted(() => {
       class="card request"
     >
       <header class="request-head">
+        <input
+          v-if="massApprovable(r)"
+          class="mass-check"
+          type="checkbox"
+          :checked="selected.has(r.id)"
+          :disabled="batchBusy"
+          :aria-label="`Выбрать заявку: ${r.employeeName}`"
+          @change="toggle(r.id)"
+        >
         <div class="person">
           <UserAvatar
             :name="r.employeeName ?? '?'"
@@ -328,6 +474,18 @@ onMounted(() => {
           />
           {{ waitInfo(r).toMe ? 'передана вам' : 'эскалирована' }}
         </span>
+        <span
+          v-if="urgencyLabel(r.start, today)"
+          class="badge badge-warning"
+          title="Отпуск начинается скоро — рассмотрите заявку в первую очередь"
+        >
+          <AppIcon
+            name="clock"
+            :size="11"
+            :stroke="2"
+          />
+          {{ urgencyLabel(r.start, today) }}
+        </span>
       </header>
 
       <div class="request-body">
@@ -344,6 +502,26 @@ onMounted(() => {
             <template v-if="waitInfo(r).days >= 2">
               · ждёт {{ waitInfo(r).days }} {{ plural(waitInfo(r).days, ['день', 'дня', 'дней']) }}
             </template>
+          </div>
+          <div
+            v-if="balView(r)"
+            class="balance-line"
+            :class="{ 'balance-over': balView(r)!.overdraft }"
+          >
+            Баланс {{ r.start.slice(0, 4) }}: доступно {{ fmtNumber(balView(r)!.available) }} дн.
+            <template v-if="balView(r)!.reserved">
+              · на согласовании {{ fmtNumber(balView(r)!.reserved) }} дн.
+            </template>
+            <span
+              v-if="balView(r)!.overdraft"
+              class="badge badge-danger"
+              title="Ожидающие заявки запрашивают больше дней, чем осталось: часть не согласуется"
+            >перерасход</span>
+            <span
+              v-if="risk14(r)"
+              class="badge badge-warning"
+              title="После согласования всех заявок в году не останется части ≥14 календарных дней (ст. 125 ТК РФ)"
+            >без части ≥14 дн.</span>
           </div>
           <blockquote
             v-if="r.comment"
@@ -435,6 +613,41 @@ onMounted(() => {
   font-size: 11px;
   color: var(--color-text-soft);
   font-variant-numeric: tabular-nums;
+}
+
+/* Массовое согласование (v1.2.0) */
+.mass-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}
+
+.mass-hint {
+  flex: 1 1 240px;
+}
+
+.mass-check {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  cursor: pointer;
+}
+
+/* Баланс в карточке: контекст решения — остаток дней и риски */
+.balance-line {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--color-text-soft);
+}
+
+.balance-over {
+  color: var(--color-danger, #c0392b);
 }
 
 .request {
