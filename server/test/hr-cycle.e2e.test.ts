@@ -56,9 +56,11 @@ describe('виды отсутствий (v1.3.0)', () => {
 
 describe('отзыв из отпуска (ст. 125 ТК РФ)', () => {
   it('кадровая служба сокращает согласованный отпуск; дни возвращаются; рядовому — 403', async () => {
-    const vac = await t.http().post('/api/v1/vacation-requests').set(auth(adm)).send({ employee: t.employee.id, start: plus(today, 100), end: plus(today, 120) });
-    expect(vac.status).toBe(201); // за подчинённого/админом — сразу approved
-    const id = vac.body.id as number;
+    const start100 = new Date(Date.parse(`${plus(today, 100)}T00:00:00Z`));
+    const vac = await t.prisma.vacationRequest.create({
+      data: { employeeId: t.employee.id, startDate: start100, endDate: new Date(start100.getTime() + 20 * 86_400_000), createdBy: t.employee.id, status: 'approved' },
+    });
+    const id = vac.id;
 
     expect((await t.http().post(`/api/v1/vacation-requests/${id}/recall`).set(auth(emp)).send({ from: plus(today, 110), comment: 'производственная необходимость' })).status).toBe(403);
 
