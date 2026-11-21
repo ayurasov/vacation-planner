@@ -2,7 +2,7 @@
 // руководитель — свой отдел. Без логинов и паролей (docs/specs/02-api-spec.md).
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsISO8601 } from 'class-validator';
+import { IsISO8601, IsInt, IsNumber, IsOptional } from 'class-validator';
 import type { Response } from 'express';
 import ExcelJS from 'exceljs';
 import { Prisma } from '@prisma/client';
@@ -14,6 +14,24 @@ import { deptLabels } from '../org/org.service';
 import { CurrentUser } from '../auth/guards';
 import { calendarDays, vacationDays } from '../requests/balance';
 import type { AccessClaims } from '../auth/token.service';
+import { buildCompensation, buildT6 } from './t6';
+import { ABSENCE_LABEL } from '../requests/requests.service';
+
+export class T6Query {
+  @IsInt()
+    request!: number;
+}
+
+export class CompensationQuery {
+  @IsInt()
+    employee!: number;
+
+  @IsNumber()
+    rate!: number;
+
+  @IsOptional() @IsISO8601()
+    on?: string;
+}
 
 export class ReportQuery {
   @IsISO8601({})
@@ -126,6 +144,91 @@ export class ReportsController {
     }
     ws.commit();
     await wb.commit();
+  }
+
+  @Get('t6')
+  @ApiOperation({ operationId: 'exportT6', summary: 'Приказ о предоставлении отпуска по форме Т-6 (XLSX; кадровая служба)' })
+  async t6(@CurrentUser() user: AccessClaims, @Query() q: T6Query, @Res() res: Response): Promise<void> {
+    const me = await this.assertStaff(user, 'Приказ Т-6 — кадровой службе');
+    const r = await this.prisma.vacationRequest.findUnique({
+      where: { id: Number(q.request) },
+      include: { employee: { select: { name: true, position: true, deptId: true, personnelNumber: true } } },
+    });
+    if (!r || r.status !== 'approved') throw new ProblemException('not-found', 'Т-6 — по согласованной заявке');
+    const labels = await deptLabels(this.prisma);
+    const st = await this.prisma.orgSettings.findUnique({ where: { id: 1 } });
+    const start = r.startDate.toISOString().slice(0, 10);
+    const year = Number(start.slice(0, 4));
+    const holidays = await this.holidaysOf(year);
+    const buf = await buildT6({
+      orgName: st?.orgName ?? null, orgOkpo: st?.orgOkpo ?? null,
+      docNumber: `Т6-${r.id}`, docDate: new Date().toISOString().slice(0, 10),
+      name: r.employee.name, position: r.employee.position, dept: labels.label(r.employee.deptId), tabNumber: r.employee.personnelNumber,
+      typeLabel: r.type === 'vacation' ? 'ежегодный оплачиваемый отпуск' : ABSENCE_LABEL[r.type] ?? r.type,
+      start, end: r.endDate.toISOString().slice(0, 10),
+      days: vacationDays(start, r.endDate.toISOString().slice(0, 10), holidays),
+      workYearFrom: `${year - 1}-01-01`, workYearTo: `${year}-12-31`,
+      headPosition: st?.headPosition ?? null, headName: st?.headName ?? null,
+    });
+    await this.audit.record(this.prisma as never, {
+      actorId: me.id, action: 'report.exported', entity: 'report', entityId: `t6:${r.id}`, after: { request: r.id },
+    });
+    res.status(200).contentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .setHeader('Content-Disposition', `attachment; filename="t6-${r.id}.xlsx"`).send(buf);
+  }
+
+  @Get('compensation')
+  @ApiOperation({ operationId: 'compensationReport', summary: 'Компенсация за неиспользованный отпуск (ст. 127 ТК РФ; кадровая служба)' })
+  async compensation(@CurrentUser() user: AccessClaims, @Query() q: CompensationQuery, @Res() res: Response): Promise<void> {
+    const me = await this.assertStaff(user, 'Компенсация — кадровой службе');
+    const on = q.on ?? new Date().toISOString().slice(0, 10);
+    const e = await this.prisma.employee.findUnique({ where: { id: Number(q.employee) } });
+    if (!e || !e.isActive) throw new ProblemException('not-found');
+    const b = await this.requestsBalance(q.employee, Number(on.slice(0, 4)));
+    const st = await this.prisma.orgSettings.findUnique({ where: { id: 1 } });
+    const labels = await deptLabels(this.prisma);
+    const buf = await buildCompensation({
+      orgName: st?.orgName ?? null, name: e.name, position: e.position, dept: labels.label(e.deptId), tabNumber: e.personnelNumber,
+      on, entitlement: b.entitlement, used: b.used, pending: b.pending, remaining: b.remaining,
+      rate: Number(q.rate), headName: st?.headName ?? null,
+    });
+    await this.audit.record(this.prisma as never, {
+      actorId: me.id, action: 'report.exported', entity: 'report', entityId: `compensation:${q.employee}`,
+      after: { employee: q.employee, rate: Number(q.rate), on },
+    });
+    res.status(200).contentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .setHeader('Content-Disposition', `attachment; filename="compensation-${q.employee}.xlsx"`).send(buf);
+  }
+
+  /** Права кадровой службы/администратора для отчётов. */
+  private async assertStaff(user: AccessClaims, what: string) {
+    const me = await this.prisma.employee.findUnique({ where: { id: user.sub } });
+    if (!me) throw new ProblemException('not-found');
+    if (!me.isAdmin && !me.isHr) throw new ProblemException('auth/forbidden', what);
+    return me;
+  }
+
+  private async holidaysOf(year: number): Promise<Set<string>> {
+    const c = await this.prisma.productionCalendar.findUnique({ where: { year } });
+    return new Set(Array.isArray(c?.holidays) ? (c!.holidays as string[]) : []);
+  }
+
+  private async requestsBalance(employeeId: number, year: number) {
+    const e = await this.prisma.employee.findUnique({ where: { id: employeeId } });
+    const from = new Date(Date.UTC(year, 0, 1));
+    const to = new Date(Date.UTC(year, 11, 31));
+    const reqs = await this.prisma.vacationRequest.findMany({
+      where: { employeeId, type: 'vacation', startDate: { lte: to }, endDate: { gte: from }, status: 'approved' },
+    });
+    const hol = await this.holidaysOf(year);
+    let used = 0;
+    for (const r of reqs) {
+      for (let d = new Date(Math.max(r.startDate.getTime(), from.getTime())); d <= new Date(Math.min(r.endDate.getTime(), to.getTime())); d.setUTCDate(d.getUTCDate() + 1)) {
+        if (!hol.has(d.toISOString().slice(0, 10))) used++;
+      }
+    }
+    const entitlement = (e?.plannedDays ?? 28) + (e?.carryOver ?? 0);
+    return { entitlement, used, pending: 0, remaining: Math.max(0, entitlement - used) };
   }
 }
 

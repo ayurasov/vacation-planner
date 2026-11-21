@@ -2,6 +2,13 @@
 // Любое изменение пишет request_events + audit_events + уведомления в одной транзакции.
 import { Injectable } from '@nestjs/common';
 import type { Prisma, VacationRequest } from '@prisma/client';
+
+// Виды отсутствий (v1.3.0). Ежегодный отпуск расходует дни; остальные — кадровые события.
+export const ABSENCE_TYPES = ['vacation', 'sick', 'unpaid', 'study', 'donor', 'maternity'] as const;
+export const ABSENCE_LABEL: Record<string, string> = {
+  vacation: 'ежегодный отпуск', sick: 'больничный', unpaid: 'без содержания',
+  study: 'учебный отпуск', donor: 'донорские дни', maternity: 'уход за ребёнком',
+};
 import { PrismaService } from '../infra/prisma.service';
 import { deptLabels } from '../org/org.service';
 import { ProblemException } from '../infra/problems';
@@ -15,6 +22,7 @@ import { orgToday } from '../infra/clock';
 export interface Actor {
   id: number;
   isAdmin: boolean;
+  isHr?: boolean; // кадровая служба (v1.3.0: отзыв из отпуска)
   subordinates: number[]; // прямые подчинённые
 }
 
@@ -52,8 +60,12 @@ export class RequestsService {
   ) {}
 
   // ── Создание ──
+  // v1.3.0: виды отсутствий. Кроме ежегодного отпуска (vacation) — больничный (sick), без
+  // содержания (unpaid), учебный (study), донорский (donor) и уход за ребёнком (maternity):
+  // они не расходуют дни отпуска и не проходят проверку лимита; пересечения с отпуском
+  // допустимы (больничный в отпуске продлевает его — ст. 124 ТК РФ, операция recall).
   async create(actor: Actor, input: {
-    employee?: number; start: string; end: string; comment?: string;
+    employee?: number; start: string; end: string; type?: string; comment?: string;
   }): Promise<VacationRequest> {
     const employeeId = input.employee ?? actor.id;
     const target = await this.prisma.employee.findUnique({ where: { id: employeeId } });
@@ -67,18 +79,26 @@ export class RequestsService {
       throw new ProblemException('validation/invalid-field', 'Для ИП/самозанятых отпуск не предусмотрен');
     }
     this.validateRange(input.start, input.end, actor.isAdmin);
+    const type = input.type ?? 'vacation';
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+    if (!(ABSENCE_TYPES as readonly string[]).includes(type)) {
+      throw new ProblemException('validation/invalid-field', `Тип отсутствия: ${ABSENCE_TYPES.join(', ')}`);
+    }
 
     return this.prisma.$transaction(async (tx) => {
       await this.lockEmployee(tx, employeeId);
-      await this.assertNoOverlap(tx, employeeId, input.start, input.end, null);
-      await this.assertWithinLimit(tx, employeeId, input.start, input.end, null);
+      // Лимит дней и пересечения — только у ежегодного отпуска: больничный может пересекать отпуск
+      if (type === 'vacation') {
+        await this.assertNoOverlap(tx, employeeId, input.start, input.end, null);
+        await this.assertWithinLimit(tx, employeeId, input.start, input.end, null);
+      }
 
       // Оформление за подчинённого/админом — авто-утверждение (Ф3)
       const autoApprove = forSubordinate;
       const created = await tx.vacationRequest.create({
         data: {
           employeeId, startDate: new Date(input.start), endDate: new Date(input.end),
-          status: autoApprove ? 'approved' : 'pending',
+          type: type as VacationRequest['type'], status: autoApprove ? 'approved' : 'pending',
           pendingSince: autoApprove ? null : new Date(),
           comment: input.comment ?? null, createdBy: actor.id,
           events: { create: { actorId: actor.id, action: autoApprove ? 'created+approved' : 'created', comment: input.comment ?? null } },
@@ -89,7 +109,7 @@ export class RequestsService {
         after: { employeeId, start: input.start, end: input.end, status: created.status },
       });
       if (!autoApprove) {
-        await this.notifyApprover(tx, employeeId, `Новая заявка на отпуск ${fmtRange(input.start, input.end)} (${calendarDays(input.start, input.end)} к. д.)`);
+        await this.notifyApprover(tx, employeeId, `Новая заявка на отпуск ${fmtRange(input.start, input.end)} (${calendarDays(input.start, input.end)} к. д.)${type !== 'vacation' ? ` · ${ABSENCE_LABEL[type]}` : ''}`);
       }
       return created;
     });
@@ -301,6 +321,35 @@ export class RequestsService {
     });
   }
 
+  // ── Отзыв из отпуска (v1.3.0, ст. 125 ТК РФ) ──
+  async recall(actor: Actor, id: number, input: { from: string; comment: string }): Promise<ReturnType<typeof publicView>> {
+    if (!actor.isAdmin && !actor.isHr) throw new ProblemException('auth/forbidden', 'Отзыв оформляет кадровая служба или администратор');
+    const r = await this.mustExist(id);
+    if (r.status !== 'approved' || r.pendingDeletion) throw new ProblemException('stale-state', 'Отозвать можно только согласованный отпуск');
+    if (r.type !== 'vacation') throw new ProblemException('validation/invalid-field', 'Отзыв — только ежегодного отпуска');
+    if (input.from < r.startDate.toISOString().slice(0, 10) || input.from > r.endDate.toISOString().slice(0, 10)) {
+      throw new ProblemException('validation/bad-date-range', 'Дата отзыва — внутри отпуска');
+    }
+    const prevEnd = r.endDate.toISOString().slice(0, 10);
+    const newEnd = new Date(Date.parse(`${input.from}T00:00:00Z`) - 86_400_000); // отзыв с from — отпуск до from − 1
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockEmployee(tx, r.employeeId);
+      const upd = await tx.vacationRequest.update({
+        where: { id },
+        data: {
+          endDate: newEnd,
+          events: { create: { actorId: actor.id, action: 'recalled', comment: `Отзыв с ${input.from}: ${input.comment}` } },
+        },
+      });
+      await this.audit.record(tx, {
+        actorId: actor.id, action: 'request.recalled', entity: 'vacation_request', entityId: id,
+        before: { end: prevEnd }, after: { end: upd.endDate.toISOString().slice(0, 10), from: input.from, comment: input.comment },
+      });
+      await this.notifyEmployee(tx, r.employeeId, 'request_recalled', `Отзыв из отпуска с ${input.from} (ст. 125 ТК РФ). Согласие зафиксировано: ${input.comment}`);
+      return publicView(upd);
+    });
+  }
+
   // ── Баланс ──
   async balance(employeeId: number, year: number) {
     const e = await this.prisma.employee.findUnique({ where: { id: employeeId } });
@@ -315,6 +364,13 @@ export class RequestsService {
         status: { in: ['approved', 'pending'] },
       },
     });
+    // Срок жизни переноса (v1.3.0): carryOverMonths месяцев с 1 января года; после — остаток сгорает
+    const settings = await this.prisma.orgSettings.findUnique({ where: { id: 1 } });
+    const months = settings?.carryOverMonths ?? 12;
+    const burnDate = `${year}-${String(Math.min(months, 12)).padStart(2, '0')}-01`;
+    const expired = months < 12 && isoDate(new Date()) >= `${year}-${String(months).padStart(2, '0')}-01`;
+    const effectiveCarry = expired ? 0 : e.carryOver;
+
     // Дни считаем в пересечении с запрошенным годом
     const clip = (r: VacationRequest): { start: string; end: string } => {
       const s = r.startDate < from ? from : r.startDate;
@@ -323,8 +379,11 @@ export class RequestsService {
     };
     return {
       year,
+      carryOverMonths: months,
+      carryOverBurnDate: months < 12 ? burnDate : null,
+      carryOverExpired: expired,
       ...computeBalance({
-        plannedDays: e.plannedDays, carryOver: e.carryOver,
+        plannedDays: e.plannedDays, carryOver: effectiveCarry,
         approved: requests.filter((r) => r.status === 'approved' && !r.pendingDeletion).map(clip),
         pending: requests.filter((r) => r.status === 'pending' && !r.pendingDeletion).map(clip),
         holidays: await this.holidays(this.prisma, year),

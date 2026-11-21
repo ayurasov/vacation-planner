@@ -233,7 +233,7 @@ export interface Page<T> {
 
 export interface VacationRequest {
   id: number; employee: number; employeeName?: string; employeeDept?: string | null;
-  start: string; end: string; type: 'vacation' | 'maternity';
+  start: string; end: string; type: 'vacation' | 'sick' | 'unpaid' | 'study' | 'donor' | 'maternity';
   status: 'pending' | 'approved' | 'rejected' | 'cancelled';
   pendingDeletion: boolean;
   changeFrom: { start: string; end: string } | null;
@@ -244,7 +244,17 @@ export interface VacationRequest {
   history?: Array<{ ts: string; actor: number | null; action: string; comment: string | null }>;
 }
 
+export interface CarryOverRow {
+  employee: number; name: string; dept: string | null;
+  carryOver: number; used: number; planned: number; burns: number;
+}
+
+export interface CarryOverReport {
+  year: number; carryOverMonths: number; burnDate: string; items: CarryOverRow[];
+}
+
 export interface Balance {
+  carryOverMonths?: number; carryOverBurnDate?: string | null; carryOverExpired?: boolean;
   year: number; entitlement: number; used: number; pending: number;
   remaining: number; hasFourteenDayStretch: boolean;
 }

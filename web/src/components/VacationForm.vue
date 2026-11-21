@@ -29,6 +29,15 @@ const today = localIso(new Date());
 /** Прошедшие даты разрешены только администратору (сервер проверяет то же). */
 const minDate = computed(() => (auth.isAdmin ? undefined : today));
 const start = ref(props.initialStart ?? props.editing?.start ?? '');
+// v1.3.0: вид отсутствия. По клику календаря (initialStart) — всегда отпуск.
+const absenceType = ref<'vacation' | 'sick' | 'unpaid' | 'study' | 'donor'>(props.editing?.type === 'vacation' || !props.editing ? 'vacation' : 'vacation');
+const ABSENCE_OPTIONS = [
+  { value: 'vacation', label: 'Ежегодный отпуск' },
+  { value: 'sick', label: 'Больничный' },
+  { value: 'unpaid', label: 'Без содержания' },
+  { value: 'study', label: 'Учебный отпуск' },
+  { value: 'donor', label: 'Донорские дни' },
+] as const;
 const end = ref(props.editing?.end ?? '');
 const comment = ref(props.editing?.comment ?? '');
 const employeeId = ref<number | null>(props.employees?.length === 1 ? props.employees[0].id : null);
@@ -112,7 +121,7 @@ async function submit(): Promise<void> {
   busy.value = true;
   error.value = '';
   try {
-    const body = { start: start.value, end: end.value, comment: comment.value.trim() || undefined };
+    const body = { start: start.value, end: end.value, comment: comment.value.trim() || undefined, ...(absenceType.value !== 'vacation' ? { type: absenceType.value } : {}) };
     const saved = isMove.value
       ? await api.patch<VacationRequest>(`/vacation-requests/${props.editing!.id}`, body)
       : await api.post<VacationRequest>('/vacation-requests', { ...body, ...(employeeId.value ? { employee: employeeId.value } : {}) });
@@ -251,6 +260,31 @@ async function submit(): Promise<void> {
               required
             >
           </div>
+
+        <div
+          v-if="!isMove && !forSubordinate"
+          class="field"
+        >
+          <label for="v-type">Вид отсутствия</label>
+          <select
+            id="v-type"
+            v-model="absenceType"
+            class="input"
+            :disabled="!!initialStart"
+          >
+            <option
+              v-for="t in ABSENCE_OPTIONS"
+              :key="t.value"
+              :value="t.value"
+            >
+              {{ t.label }}
+            </option>
+          </select>
+          <span
+            v-if="absenceType !== 'vacation'"
+            class="field-hint"
+          >Не расходует дни отпуска; прикладывайте документ — кадровая служба увидит его в комментарии.</span>
+        </div>
         </div>
         <div class="presets">
           <span class="muted small">Быстро:</span>

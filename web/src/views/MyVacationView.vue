@@ -12,6 +12,7 @@ import { barsForYear } from '@/lib/schedule';
 import VacationForm from '@/components/VacationForm.vue';
 import MyMonthCalendar from '@/components/MyMonthCalendar.vue';
 import { dayStatuses } from '@/lib/monthgrid';
+import { carryWarning } from '@/lib/carry';
 import MyNotices from '@/components/MyNotices.vue';
 import PlanningBanner from '@/components/PlanningBanner.vue';
 import HelpLink from '@/components/common/HelpLink.vue';
@@ -112,6 +113,9 @@ function calShift(delta: number): void {
 }
 
 const calStatuses = computed(() => dayStatuses(active.value));
+
+/** Перенос с прошлого года: в последние два месяца года — напоминание спланировать (v1.3.0). */
+const carry = computed(() => carryWarning(me.value?.carryOver ?? 0, today));
 
 function calPick(iso: string): void {
   openCreate(iso);
@@ -314,6 +318,13 @@ onMounted(reload);
               </dd>
             </div>
           </dl>
+          <p
+            v-if="carry?.burn"
+            class="banner banner-warning carry-note"
+          >
+            Перенесённые {{ fmtNumber(me?.carryOver ?? 0) }} дн. спланируйте до 31 декабря — дальше
+            автоматически они не переносятся. Осталось {{ carry.daysLeft }} {{ plural(carry.daysLeft, ['день', 'дня', 'дней']) }}.
+          </p>
         </section>
 
         <section
@@ -807,5 +818,10 @@ onMounted(reload);
   .year-strip {
     display: none;
   }
+}
+
+.carry-note {
+  margin-top: 10px;
+  font-size: 13px;
 }
 </style>

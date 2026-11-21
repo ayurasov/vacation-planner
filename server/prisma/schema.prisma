@@ -131,6 +131,10 @@ enum RequestStatus {
 
 enum RequestType {
   vacation
+  sick
+  unpaid
+  study
+  donor
   maternity
 }
 
@@ -221,6 +225,8 @@ model OrgSettings {
   escalationDays     Int     @default(0) @map("escalation_days")
   // Извещение о начале отпуска (v0.6.0): за сколько дней, не меньше 14 (ТК РФ, ст. 123)
   noticeDays         Int     @default(14) @map("notice_days")
+  // Срок жизни перенесённых дней с 1 января года (v1.3.0): 0–24; сверх срока остаток сгорает
+  carryOverMonths    Int     @default(12) @map("carry_over_months")
   // Реквизиты и подписанты формы Т-7 (v0.6.0)
   orgName            String? @map("org_name")
   orgOkpo            String? @map("org_okpo")

@@ -24,5 +24,9 @@ export function kindLabel(r: RequestLike): string {
   if (r.pendingDeletion) return 'Удаление отпуска';
   if (r.changeFrom) return 'Перенос отпуска';
   if (r.type === 'maternity') return 'Отпуск по уходу за ребёнком';
+  if (r.type === 'sick') return 'Больничный';
+  if (r.type === 'unpaid') return 'Отпуск без содержания';
+  if (r.type === 'study') return 'Учебный отпуск';
+  if (r.type === 'donor') return 'Донорские дни';
   return 'Ежегодный отпуск';
 }

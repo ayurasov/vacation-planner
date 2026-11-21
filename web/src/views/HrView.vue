@@ -6,11 +6,12 @@ import { useRoute, useRouter } from 'vue-router';
 import PlanningPanel from '@/components/PlanningPanel.vue';
 import NoticesJournal from '@/components/NoticesJournal.vue';
 import LoginJournal from '@/components/LoginJournal.vue'; // вкладка «Входы» (v1.2.0): журнал входов — под рукой кадровой службы
+import AbsencePanel from '@/components/AbsencePanel.vue'; // вкладка «Отпуска» (v1.3.0): отзыв, Т-6, реестр переносов
 import HelpLink from '@/components/common/HelpLink.vue';
 
 const route = useRoute();
 const router = useRouter();
-const tab = ref<'planning' | 'notices' | 'logins'>(route.query.tab === 'notices' ? 'notices' : route.query.tab === 'logins' ? 'logins' : 'planning');
+const tab = ref<'planning' | 'notices' | 'logins' | 'absences'>(route.query.tab === 'notices' ? 'notices' : route.query.tab === 'logins' ? 'logins' : route.query.tab === 'absences' ? 'absences' : 'planning');
 watch(tab, (t) => { void router.replace({ query: t === 'planning' ? {} : { tab: t } }); });
 </script>
 
@@ -55,11 +56,20 @@ watch(tab, (t) => { void router.replace({ query: t === 'planning' ? {} : { tab: 
         >
           Входы
         </button>
+        <button
+          type="button"
+          :class="{ active: tab === 'absences' }"
+          :aria-pressed="tab === 'absences'"
+          @click="tab = 'absences'"
+        >
+          Отпуска
+        </button>
       </div>
     </div>
 
     <PlanningPanel v-if="tab === 'planning'" />
     <NoticesJournal v-else-if="tab === 'notices'" />
-    <LoginJournal v-else />
+    <LoginJournal v-else-if="tab === 'logins'" />
+    <AbsencePanel v-else />
   </div>
 </template>

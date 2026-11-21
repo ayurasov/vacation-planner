@@ -162,6 +162,50 @@ export class AnalyticsService {
     };
   }
 
+  /** Реестр перенесённых дней (v1.3.0): перенос, использование и сгорание — проверкам ГИТ. */
+  async carryOver(year: number) {
+    const settings = await this.prisma.orgSettings.findUnique({ where: { id: 1 } });
+    const months = settings?.carryOverMonths ?? 12;
+    const burnIso = months >= 12 ? `${year}-12-31` : `${year}-${String(months).padStart(2, '0')}-01`;
+    const employees = await this.prisma.employee.findMany({
+      where: { isActive: true, carryOver: { gt: 0 } },
+      orderBy: { name: 'asc' },
+    });
+    const labels = await deptLabels(this.prisma);
+    const items = [];
+    for (const e of employees) {
+      const b = await this.requestsLikeBalance(e.id, year);
+      items.push({
+        employee: e.id, name: e.name, dept: labels.label(e.deptId) ?? null,
+        carryOver: e.carryOver,
+        used: Math.min(e.carryOver, b.used + b.pending),
+        planned: b.used + b.pending,
+        burns: Math.max(0, e.carryOver - Math.min(e.carryOver, b.used + b.pending)),
+      });
+    }
+    return { year, carryOverMonths: months, burnDate: burnIso, items };
+  }
+
+  /** Баланс года без права сотрудника: внутренний расчёт для реестра. */
+  private async requestsLikeBalance(employeeId: number, year: number) {
+    const from = new Date(Date.UTC(year, 0, 1));
+    const to = new Date(Date.UTC(year, 11, 31));
+    const reqs = await this.prisma.vacationRequest.findMany({
+      where: { employeeId, type: 'vacation', startDate: { lte: to }, endDate: { gte: from }, status: 'approved' },
+    });
+    const holidays = (await this.prisma.productionCalendar.findUnique({ where: { year } }))?.holidays ?? [];
+    const hol = new Set(Array.isArray(holidays) ? (holidays as string[]) : []);
+    let used = 0;
+    for (const r of reqs) {
+      const s = r.startDate < from ? from : r.startDate;
+      const e2 = r.endDate > to ? to : r.endDate;
+      const days: string[] = [];
+      for (let d = new Date(s); d <= e2; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
+      used += days.filter((d) => !hol.has(d)).length;
+    }
+    return { used, pending: 0 };
+  }
+
   /** Подбор окон отпуска для сотрудника (себя, подчинённого или — администратору — любого). */
   async suggestions(v: Viewer, employeeId: number, length: number, from: string, to: string) {
     if (employeeId !== v.id && !v.isAdmin && !v.subordinates.includes(employeeId)) throw new ProblemException('auth/forbidden');

@@ -61,6 +61,16 @@ async function pending(f: Fixture, employeeId = f.ids.employee): Promise<number>
   return r.id;
 }
 
+/** Согласованный отпуск фикстуры (v1.3.0): цель отзыва и Т-6. */
+async function approvedVacation(f: Fixture): Promise<number> {
+  const n = next();
+  const start = new Date(Date.UTC(NEXT_YEAR, 5, 1 + 3 * n));
+  const r = await f.t.prisma.vacationRequest.create({
+    data: { employeeId: f.ids.employee, startDate: start, endDate: new Date(start.getTime() + 6 * 86_400_000), createdBy: f.ids.employee, status: 'approved' },
+  });
+  return r.id;
+}
+
 /** Подчинённый руководителя фикстуры — цель для операций кадровой службы над учётной записью. */
 async function person(f: Fixture): Promise<number> {
   const n = next();
@@ -156,6 +166,14 @@ const CASES: Case[] = [
   { op: 'getEmployeeSecurity', what: 'учётная запись сотрудника', expect: HR, run: (as, f) => as('get', `/employees/${f.ids.employee}/security`) },
   { op: 'unlockEmployee', what: 'снять блокировку', expect: HR, run: async (as, f) => as('post', `/employees/${await person(f)}/unlock`) },
   { op: 'revokeEmployeeSessions', what: 'завершить сеансы подчинённого', expect: HR, run: async (as, f) => as('post', `/employees/${await person(f)}/sessions/revoke`) },
+
+  // ── Кадровый цикл (v1.3.0)
+  { op: 'recallVacationRequest', what: 'отзыв согласованного отпуска', expect: HR, run: async (as, f) => as('post', `/vacation-requests/${await approvedVacation(f)}/recall`, { from: `${NEXT_YEAR}-07-01`, comment: 'согласие сотрудника' }) },
+  { op: 'carryOverReport', what: 'реестр переносов', expect: HR, run: (as) => as('get', `/analytics/carry-over?year=${NEXT_YEAR}`) },
+  { op: 'exportT6', what: 'приказ Т-6', expect: HR, run: async (as, f) => as('get', `/reports/t6?request=${await approvedVacation(f)}`) },
+  { op: 'compensationReport', what: 'компенсация при увольнении', expect: HR, run: (as, f) => as('get', `/reports/compensation?employee=${f.ids.employee}&rate=1500`) },
+  { op: 'adSyncPreview', what: 'план AD-синк', expect: ADMIN, run: (as) => as('post', '/org/ad-sync/preview', {}) },
+  { op: 'adSyncApply', what: 'применить AD-синк', expect: ADMIN, run: (as) => as('post', '/org/ad-sync/apply', {}) },
 
   // ── Баланс, график работы
   { op: 'getBalance', what: 'баланс сотрудника фикстуры', expect: { ...ALL }, run: (as, f) => as('get', `/employees/${f.ids.employee}/balance?year=${NEXT_YEAR}`) },
