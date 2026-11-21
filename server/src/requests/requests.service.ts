@@ -346,7 +346,7 @@ export class RequestsService {
         before: { end: prevEnd }, after: { end: upd.endDate.toISOString().slice(0, 10), from: input.from, comment: input.comment },
       });
       await this.notifyEmployee(tx, r.employeeId, 'request_recalled', `Отзыв из отпуска с ${input.from} (ст. 125 ТК РФ). Согласие зафиксировано: ${input.comment}`);
-      return upd;
+      return publicView(upd);
     });
   }
 
