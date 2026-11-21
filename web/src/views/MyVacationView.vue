@@ -75,7 +75,7 @@ const active = computed(() => requests.value
 const archive = computed(() => requests.value.filter((r) => r.status === 'rejected' || r.status === 'cancelled'));
 const next = computed(() => active.value.find((r) => r.status === 'approved' && r.end >= today) ?? null);
 // Календарь открывается на месяце ближайшего отпуска (или текущем)
-watch(next, (n) => { if (n) { calY.value = Number(n.start.slice(0, 4)); calM.value = Number(n.start.slice(5, 7)) - 1; } });
+watch(next, (n) => { if (n) { calY.value = Number(n.start.slice(0, 4)); calM.value = Number(n.start.slice(5, 7)) - 1; } }, { immediate: true });
 
 const available = computed(() => (balance.value ? Math.round((balance.value.remaining - balance.value.pending) * 100) / 100 : 0));
 /** Доли полосы баланса: использовано / на согласовании / доступно. */
