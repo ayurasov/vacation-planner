@@ -72,25 +72,30 @@ describe('отзыв из отпуска (ст. 125 ТК РФ)', () => {
 
 describe('сгорание переноса (carryOverMonths)', () => {
   it('после срока перенос не даёт дней; реестр показывает сгорание', async () => {
-    await t.prisma.employee.update({ where: { id: t.employee.id }, data: { carryOver: 10 } });
-    await t.prisma.orgSettings.update({ where: { id: 1 }, data: { carryOverMonths: 3 } });
+    // Свежий сотрудник без отпусков: чистое сравнение до/после срока
+    const dept = await t.prisma.department.findFirstOrThrow();
+    const u = await t.prisma.employee.create({
+      data: { login: 'carry.burn', passwordHash: 'x', name: 'Переносов Пётр Петрович', deptId: dept.id, plannedDays: 28, carryOver: 10 },
+    });
+    const y = Number(today.slice(0, 4));
+    const get = () => t.http().get(`/api/v1/employees/${u.id}/balance?year=${y}`).set(auth(hr));
 
-    // Срок истёк (год текущий, сегодня дальше 1 апреля) — перенос не считается
-    const b = (await t.http().get(`/api/v1/employees/${t.employee.id}/balance?year=${Number(today.slice(0, 4))}`).set(auth(emp))).body;
+    expect((await get()).body.entitlement).toBe(38); // перенос ещё действует (по умолчанию 12 месяцев)
+    await t.prisma.orgSettings.update({ where: { id: 1 }, data: { carryOverMonths: 3 } });
+    const b = (await get()).body;
     expect(b.carryOverMonths).toBe(3);
-    expect(b.entitlement).toBe(28); // перенос сгорел, осталась норма
+    expect(b.entitlement).toBe(28); // срок истёк — перенос сгорел
     expect(b.carryOverExpired).toBe(true);
 
-    const reg = (await t.http().get(`/api/v1/analytics/carry-over?year=${Number(today.slice(0, 4))}`).set(auth(hr))).body;
+    const reg = (await t.http().get(`/api/v1/analytics/carry-over?year=${y}`).set(auth(hr))).body;
     expect(reg.carryOverMonths).toBe(3);
-    const row = reg.items.find((i: { employee: number }) => i.employee === t.employee.id);
+    const row = reg.items.find((i: { employee: number }) => i.employee === u.id);
     expect(row).toBeTruthy();
     expect(row.burns).toBe(10);
 
-    // Реестр — только кадровой службе
-    expect((await t.http().get(`/api/v1/analytics/carry-over?year=${Y}`).set(auth(emp))).status).toBe(403);
+    expect((await t.http().get(`/api/v1/analytics/carry-over?year=${y}`).set(auth(emp))).status).toBe(403);
     await t.prisma.orgSettings.update({ where: { id: 1 }, data: { carryOverMonths: 12 } });
-    await t.prisma.employee.update({ where: { id: t.employee.id }, data: { carryOver: 0 } });
+    await t.prisma.employee.delete({ where: { id: u.id } });
   });
 });
 
@@ -120,9 +125,9 @@ describe('приказ Т-6 и компенсация (ст. 127)', () => {
 
 describe('AD-синхронизация', () => {
   it('без настройки каталога — понятный 409', async () => {
-    const res = await t.http().post('/api/v1/org/ad-sync/preview').set(auth(adm));
+    const res = await t.http().post('/api/v1/org/ad-sync/preview').set(auth(adm)).send({});
     expect(res.status).toBe(409);
     expect(res.body.type).toMatch(/ad-not-configured/);
-    expect((await t.http().post('/api/v1/org/ad-sync/preview').set(auth(hr))).status).toBe(403);
+    expect((await t.http().post('/api/v1/org/ad-sync/preview').set(auth(hr)).send({})).status).toBe(403);
   });
 });

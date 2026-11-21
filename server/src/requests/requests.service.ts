@@ -331,7 +331,7 @@ export class RequestsService {
       throw new ProblemException('validation/bad-date-range', 'Дата отзыва — внутри отпуска');
     }
     const prevEnd = r.endDate.toISOString().slice(0, 10);
-    const newEnd = isoDate(new Date(Date.parse(`${input.from}T00:00:00Z`) - 86_400_000)); // отзыв с from — отпуск до from − 1
+    const newEnd = new Date(Date.parse(`${input.from}T00:00:00Z`) - 86_400_000); // отзыв с from — отпуск до from − 1
     return this.prisma.$transaction(async (tx) => {
       await this.lockEmployee(tx, r.employeeId);
       const upd = await tx.vacationRequest.update({
