@@ -845,12 +845,12 @@ const selectedDays = computed(() => selected.value
                   class="g-group-strip"
                   :title="`Отдел в отпуске по дням года; красное — выше порога (${Math.round(threshold * 100)}%)`"
                 ><span
-                   v-for="d in days"
-                   :key="d.i"
-                   class="g-load-cell"
-                   :style="{ background: d.weekend || d.holiday ? 'transparent' : loadColor(deptLoad(it.g)[d.i] / it.g.employees.length) }"
-                   :title="d.weekend || d.holiday || !deptLoad(it.g)[d.i] ? undefined : `${fmtDate(d.iso)}: в отпуске ${deptLoad(it.g)[d.i]} из ${it.g.employees.length}`"
-                 /></span>
+                  v-for="d in days"
+                  :key="d.i"
+                  class="g-load-cell"
+                  :style="{ background: d.weekend || d.holiday ? 'transparent' : loadColor(deptLoad(it.g)[d.i] / it.g.employees.length) }"
+                  :title="d.weekend || d.holiday || !deptLoad(it.g)[d.i] ? undefined : `${fmtDate(d.iso)}: в отпуске ${deptLoad(it.g)[d.i]} из ${it.g.employees.length}`"
+                /></span>
                 <span class="g-group-name">
                   <AppIcon
                     class="g-group-chev"

@@ -261,30 +261,30 @@ async function submit(): Promise<void> {
             >
           </div>
 
-        <div
-          v-if="!isMove && !forSubordinate"
-          class="field"
-        >
-          <label for="v-type">Вид отсутствия</label>
-          <select
-            id="v-type"
-            v-model="absenceType"
-            class="input"
-            :disabled="!!initialStart"
+          <div
+            v-if="!isMove && !forSubordinate"
+            class="field"
           >
-            <option
-              v-for="t in ABSENCE_OPTIONS"
-              :key="t.value"
-              :value="t.value"
+            <label for="v-type">Вид отсутствия</label>
+            <select
+              id="v-type"
+              v-model="absenceType"
+              class="input"
+              :disabled="!!initialStart"
             >
-              {{ t.label }}
-            </option>
-          </select>
-          <span
-            v-if="absenceType !== 'vacation'"
-            class="field-hint"
-          >Не расходует дни отпуска; прикладывайте документ — кадровая служба увидит его в комментарии.</span>
-        </div>
+              <option
+                v-for="t in ABSENCE_OPTIONS"
+                :key="t.value"
+                :value="t.value"
+              >
+                {{ t.label }}
+              </option>
+            </select>
+            <span
+              v-if="absenceType !== 'vacation'"
+              class="field-hint"
+            >Не расходует дни отпуска; прикладывайте документ — кадровая служба увидит его в комментарии.</span>
+          </div>
         </div>
         <div class="presets">
           <span class="muted small">Быстро:</span>
