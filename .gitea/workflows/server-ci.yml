@@ -7,9 +7,9 @@
 # Отличия от GitHub-версии продиктованы стендом (~/ci/README.md):
 #  - кэш раннера отключён — шаги без `cache:` в setup-node/setup-python;
 #  - job-контейнеры в сети ci_default: сервисы workflow резолвятся по имени,
-#    а не по localhost:порт (TEST_DATABASE_URL); имена уникальны по job'ам,
-#    а по номеру прогона (--network-alias …-r${{ github.run_number }}) —
-#    параллельные прогоны конвейера не делят DNS-алиасы баз;
+#    а не по localhost:порт (TEST_DATABASE_URL); имена уникальны по job'ам.
+#    Выражения ${{ }} внутри env-строк ломаются актом (%!t(...)), поэтому
+#    изоляция прогонов — только глобальной очередью concurrency выше;
 #  - лейбл ubuntu-latest — это node:20-bookworm (node 20 предустановлен,
 #    python — из apt в venv);
 #  - docker-зависимые job'ы идут на лейбле deploy (alpine + docker-cli через сокет
@@ -63,12 +63,11 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U vacation -d vacation_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
-          --network-alias server-pg-r${{ github.run_number }}
     env:
-      DATABASE_URL: postgresql://vacation:vacation@server-pg-r${{ github.run_number }}:5432/vacation_test
+      DATABASE_URL: postgresql://vacation:vacation@server-pg:5432/vacation_test
       # vitest.config.ts читает TEST_DATABASE_URL (fallback — localhost, это для GitHub-раннеров
       # с published-портом сервиса; здесь сервис доступен по имени server-pg)
-      TEST_DATABASE_URL: postgresql://vacation:vacation@server-pg-r${{ github.run_number }}:5432/vacation_test
+      TEST_DATABASE_URL: postgresql://vacation:vacation@server-pg:5432/vacation_test
       JWT_SECRET: ci-secret-ci-secret-ci-secret-32ch
     steps:
       - uses: actions/checkout@v4
@@ -86,7 +85,7 @@ jobs:
       - name: 'Обновление с прошлого выпуска на данных (миграции main → данные → миграции ветки)'
         run: scripts/upgrade-check.sh
         env:
-          UPGRADE_DATABASE_URL: postgresql://vacation:vacation@server-pg-r${{ github.run_number }}:5432/vacation_test?schema=upgrade_check
+          UPGRADE_DATABASE_URL: postgresql://vacation:vacation@server-pg:5432/vacation_test?schema=upgrade_check
       - name: Сборка (tsc strict)
         run: npm run build
         working-directory: server
@@ -110,10 +109,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U vacation -d vacation_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
-          --network-alias server-pg-22-r${{ github.run_number }}
     env:
-      DATABASE_URL: postgresql://vacation:vacation@server-pg-22-r${{ github.run_number }}:5432/vacation_test
-      TEST_DATABASE_URL: postgresql://vacation:vacation@server-pg-22-r${{ github.run_number }}:5432/vacation_test
+      DATABASE_URL: postgresql://vacation:vacation@server-pg-22:5432/vacation_test
+      TEST_DATABASE_URL: postgresql://vacation:vacation@server-pg-22:5432/vacation_test
       JWT_SECRET: ci-secret-ci-secret-ci-secret-32ch
     steps:
       - uses: actions/checkout@v4
@@ -131,7 +129,7 @@ jobs:
       - name: 'Обновление с прошлого выпуска на данных (миграции main → данные → миграции ветки)'
         run: scripts/upgrade-check.sh
         env:
-          UPGRADE_DATABASE_URL: postgresql://vacation:vacation@server-pg-22-r${{ github.run_number }}:5432/vacation_test?schema=upgrade_check
+          UPGRADE_DATABASE_URL: postgresql://vacation:vacation@server-pg-22:5432/vacation_test?schema=upgrade_check
       - name: Сборка (tsc strict)
         run: npm run build
         working-directory: server
@@ -155,9 +153,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U vacation -d vacation_load"
           --health-interval 5s --health-timeout 3s --health-retries 20
-          --network-alias load-pg-r${{ github.run_number }}
     env:
-      DATABASE_URL: postgresql://vacation:vacation@load-pg-r${{ github.run_number }}:5432/vacation_load
+      DATABASE_URL: postgresql://vacation:vacation@load-pg:5432/vacation_load
       JWT_SECRET: load-secret-load-secret-load-secret-32ch
     steps:
       - uses: actions/checkout@v4
@@ -225,9 +222,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U vacation -d vacation"
           --health-interval 5s --health-timeout 3s --health-retries 20
-          --network-alias e2e-pg-r${{ github.run_number }}
     env:
-      DATABASE_URL: postgresql://vacation:vacation@e2e-pg-r${{ github.run_number }}:5432/vacation
+      DATABASE_URL: postgresql://vacation:vacation@e2e-pg:5432/vacation
       JWT_SECRET: e2e-secret-e2e-secret-e2e-secret-32
       CI: 'true'
     steps:
