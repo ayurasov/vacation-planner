@@ -18,6 +18,8 @@ const props = defineProps<{
   balance?: Balance | null;
   editing?: VacationRequest | null;
   employees?: Employee[];
+  /** Стартовая дата от календаря месяца (v1.2.0, эпик 7): клик по свободному дню. */
+  initialStart?: string | null;
 }>();
 const emit = defineEmits<{ close: []; saved: [VacationRequest] }>();
 
@@ -26,7 +28,7 @@ const auth = useAuthStore();
 const today = localIso(new Date());
 /** Прошедшие даты разрешены только администратору (сервер проверяет то же). */
 const minDate = computed(() => (auth.isAdmin ? undefined : today));
-const start = ref(props.editing?.start ?? '');
+const start = ref(props.initialStart ?? props.editing?.start ?? '');
 const end = ref(props.editing?.end ?? '');
 const comment = ref(props.editing?.comment ?? '');
 const employeeId = ref<number | null>(props.employees?.length === 1 ? props.employees[0].id : null);
