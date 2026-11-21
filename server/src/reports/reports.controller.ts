@@ -212,7 +212,6 @@ export class ReportsController {
   async carryOverXlsx(@CurrentUser() user: AccessClaims, @Query() q: CarryOverYearQuery, @Res() res: Response): Promise<void> {
     const me = await this.assertStaff(user, 'Реестр переносов — кадровой службе');
     const reg = await this.analytics.carryOver(q.year);
-    const labels = await deptLabels(this.prisma);
 
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Планировщик отпусков';
