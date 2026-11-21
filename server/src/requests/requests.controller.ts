@@ -115,8 +115,9 @@ export class RequestsController {
   @ApiOperation({ operationId: 'recallVacationRequest', summary: 'Отзыв из отпуска с даты (ст. 125 ТК РФ; кадровая служба/администратор)' })
   async recall(@CurrentUser() user: AccessClaims, @Param('id', ParseIntPipe) id: number, @Body() dto: RecallRequestDto) {
     const staff = await assertStaff(this.prisma, user, 'hr');
-    const r = await this.requests.recall({ id: staff.id, isAdmin: staff.isAdmin, isHr: staff.isHr, subordinates: [] }, id, dto);
-    return this.requests.get(await this.actor(user), r.id);
+    // Возвращаем заявку напрямую: get() проверяет право просмотра обычным сотрудником —
+    // кадровая служба без подчинённой связи сотрудника получит лишний 403
+    return this.requests.recall({ id: staff.id, isAdmin: staff.isAdmin, isHr: staff.isHr, subordinates: [] }, id, dto);
   }
 
   @Get(':id')
