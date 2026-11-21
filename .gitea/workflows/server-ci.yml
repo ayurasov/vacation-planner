@@ -6,9 +6,10 @@
 #
 # Отличия от GitHub-версии продиктованы стендом (~/ci/README.md):
 #  - кэш раннера отключён — шаги без `cache:` в setup-node/setup-python;
-#  - job-контейнеры в сети ci_default: сервисы workflow резолвятся по имени
-#    (`server-pg` и др.), а не по localhost:порт (TEST_DATABASE_URL); имена
-#    уникальны по job'ам — параллельные job'ы не делят DNS-алиасы;
+#  - job-контейнеры в сети ci_default: сервисы workflow резолвятся по имени,
+#    а не по localhost:порт (TEST_DATABASE_URL); имена уникальны по job'ам.
+#    Выражения ${{ }} внутри env-строк ломаются актом (%!t(...)), поэтому
+#    изоляция прогонов — только глобальной очередью concurrency выше;
 #  - лейбл ubuntu-latest — это node:20-bookworm (node 20 предустановлен,
 #    python — из apt в venv);
 #  - docker-зависимые job'ы идут на лейбле deploy (alpine + docker-cli через сокет
@@ -143,7 +144,7 @@ jobs:
     name: 'Нагрузочный дымовой прогон с порогами'
     runs-on: ubuntu-latest
     services:
-      load-pg:   # уникальное имя — параллельные job'ы делят сеть ci_default (см. server)
+      load-pg:
         image: postgres:17-alpine
         env:
           POSTGRES_USER: vacation
@@ -212,7 +213,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [server, server-22, web]
     services:
-      e2e-pg:   # уникальное имя — параллельные job'ы делят сеть ci_default (см. server)
+      e2e-pg:
         image: postgres:17-alpine
         env:
           POSTGRES_USER: vacation
