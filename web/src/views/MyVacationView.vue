@@ -11,6 +11,7 @@ import {
 import { barsForYear } from '@/lib/schedule';
 import VacationForm from '@/components/VacationForm.vue';
 import MyMonthCalendar from '@/components/MyMonthCalendar.vue';
+import RequestHistory from '@/components/RequestHistory.vue';
 import { dayStatuses } from '@/lib/monthgrid';
 import { carryWarning } from '@/lib/carry';
 import MyNotices from '@/components/MyNotices.vue';
@@ -35,6 +36,8 @@ const error = ref('');
 const formOpen = ref(false);
 // Календарь месяца (эпик 7): стартуем с месяца ближайшего отпуска, навигация — через декабрь
 const formStart = ref<string | null>(null);
+// История заявки (v1.4.0): сотрудник видит путь заявки, а не ждёт вслепую
+const historyOf = ref<VacationRequest | null>(null);
 const now = new Date();
 const calY = ref(now.getFullYear());
 const calM = ref(now.getMonth());
@@ -465,6 +468,17 @@ onMounted(reload);
                 />
               </button>
             </div>
+            <button
+              class="btn btn-sm btn-ghost period-history"
+              type="button"
+              title="Кто, когда и что решал по заявке"
+              @click="historyOf = r"
+            >
+              <AppIcon
+                name="clock"
+                :size="13"
+              /> История
+            </button>
           </div>
         </section>
 
@@ -512,6 +526,13 @@ onMounted(reload);
       :initial-start="formStart"
       @close="formStart = null; formOpen = false"
       @saved="onSaved"
+    />
+
+    <RequestHistory
+      v-if="historyOf"
+      :request-id="historyOf.id"
+      :employee-name="me?.name ?? ''"
+      @close="historyOf = null"
     />
   </div>
 </template>
@@ -823,5 +844,9 @@ onMounted(reload);
 .carry-note {
   margin-top: 10px;
   font-size: 13px;
+}
+
+.period-history {
+  margin-left: auto;
 }
 </style>
