@@ -188,7 +188,7 @@ const CASES: Case[] = [
 
   // ── Заявки
   { op: 'listVacationRequests', what: 'свои', expect: ALL, run: (as) => as('get', '/vacation-requests?scope=mine') },
-  { op: 'listVacationRequests', what: 'все', expect: ADMIN, run: (as) => as('get', '/vacation-requests?scope=all') },
+  { op: 'listVacationRequests', what: 'все', expect: { anon: 401, employee: 403, manager: 403, hr: 'ok', admin: 'ok' }, run: (as) => as('get', '/vacation-requests?scope=all') },
   {
     op: 'createVacationRequest', what: 'за себя', expect: ALL,
     run: (as) => { const s = new Date(Date.UTC(NEXT_YEAR, 11, 1 + next() % 20)); return as('post', '/vacation-requests', { start: iso(s), end: iso(s) }); },
