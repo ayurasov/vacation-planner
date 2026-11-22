@@ -957,7 +957,7 @@ paths:
           description: >-
             mine — свои; subordinates — прямых подчинённых; approvals (v0.6.0) — ждут моего решения: подчинённые
             и сотрудники руководимого отдела без своего руководителя, команда замещаемого руководителя,
-            переданные мне эскалацией (своих нет); all — все (администратор)
+            переданные мне эскалацией (своих нет); all — все (администратор и кадровая служба)
           schema: { type: string, enum: [mine, subordinates, approvals, all], default: mine }
         - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, cancelled] } }
         - { name: employee, in: query, schema: { type: integer }, description: Идентификатор сотрудника }

@@ -123,7 +123,8 @@ export class RequestsService {
     let employeeIds: number[] | null = null;
     if (params.scope === 'mine') employeeIds = [actor.id];
     if (params.scope === 'subordinates') employeeIds = actor.subordinates;
-    if (params.scope === 'all' && !actor.isAdmin) throw new ProblemException('auth/forbidden');
+    // v1.4.1: кадровая служба видит все заявки — вкладка «Отпуска» (отзыв, Т-6) работает и у HR, не только у админа
+    if (params.scope === 'all' && !actor.isAdmin && !actor.isHr) throw new ProblemException('auth/forbidden');
     // Ждут моего решения (v0.6.0): команда — своя и замещаемых руководителей, и эскалированные мне
     const queue = params.scope === 'approvals' ? await queueFilter(this.prisma, actor.id, await orgToday(this.prisma)) : {};
 
