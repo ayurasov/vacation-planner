@@ -83,9 +83,15 @@ describe('кадровая служба', () => {
     expect(JSON.stringify(reset)).not.toContain(temporary);
   });
 
-  it('не меняет настройки организации и не согласует заявки', async () => {
+  it('не меняет настройки организации; заявки видит, но не согласивает чужие', async () => {
     expect((await t.http().patch('/api/v1/settings').set(auth(hr)).send({ conflictThreshold: 30 })).status).toBe(403);
-    expect((await t.http().get('/api/v1/vacation-requests?scope=all').set(auth(hr))).status).toBe(403);
+    // v1.4.1: кадровая служба видит все заявки (вкладка «Отпуска»: отзыв, Т-6)
+    expect((await t.http().get('/api/v1/vacation-requests?scope=all&per_page=5').set(auth(hr))).status).toBe(200);
+    // Согласование — руководителю: HR не согласует заявку не своего подчинённого
+    const pending = await t.prisma.vacationRequest.findFirst({ where: { status: 'pending' } });
+    if (pending) {
+      expect((await t.http().post(`/api/v1/vacation-requests/${pending.id}/approve`).set(auth(hr)).send({})).status).toBe(403);
+    }
   });
 
   it('видит аналитику любого отдела и выгружает отпуска всей организации', async () => {
