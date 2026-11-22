@@ -1471,7 +1471,7 @@
       "position": "Директор по продуктам и технологиям",
       "dept": "Техническая служба",
       "manager": 100069,
-      "role": "employee",
+      "role": "manager",
       "isAdmin": true,
       "planned_days": 28,
       "carry_over": 14.33,
