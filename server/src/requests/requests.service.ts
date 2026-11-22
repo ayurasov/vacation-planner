@@ -80,7 +80,7 @@ export class RequestsService {
     }
     this.validateRange(input.start, input.end, actor.isAdmin);
     const type = input.type ?? 'vacation';
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+     
     if (!(ABSENCE_TYPES as readonly string[]).includes(type)) {
       throw new ProblemException('validation/invalid-field', `Тип отсутствия: ${ABSENCE_TYPES.join(', ')}`);
     }

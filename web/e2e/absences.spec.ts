@@ -8,6 +8,7 @@ test('кадровый учёт → Отпуска: реестр перенос�
   // Реестр переносов: таблица с колонками
   await expect(page.getByRole('table').first()).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Сгорит' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Excel/ })).toBeVisible();
 
   // Поиск сотрудника ведёт к его отпускам
   await page.locator('#abs-search').fill('Юрасов');

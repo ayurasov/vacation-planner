@@ -170,6 +170,7 @@ const CASES: Case[] = [
   // ── Кадровый цикл (v1.3.0)
   { op: 'recallVacationRequest', what: 'отзыв согласованного отпуска', expect: HR, run: async (as, f) => as('post', `/vacation-requests/${await approvedVacation(f)}/recall`, { from: `${NEXT_YEAR}-07-01`, comment: 'согласие сотрудника' }) },
   { op: 'carryOverReport', what: 'реестр переносов', expect: HR, run: (as) => as('get', `/analytics/carry-over?year=${NEXT_YEAR}`) },
+  { op: 'exportCarryOver', what: 'реестр переносов книгой Excel', expect: HR, run: (as) => as('get', `/reports/carry-over?year=${NEXT_YEAR}`) },
   { op: 'exportT6', what: 'приказ Т-6', expect: HR, run: async (as, f) => as('get', `/reports/t6?request=${await approvedVacation(f)}`) },
   { op: 'compensationReport', what: 'компенсация при увольнении', expect: HR, run: (as, f) => as('get', `/reports/compensation?employee=${f.ids.employee}&rate=1500`) },
   { op: 'adSyncPreview', what: 'план AD-синк', expect: ADMIN, run: (as) => as('post', '/org/ad-sync/preview', {}) },

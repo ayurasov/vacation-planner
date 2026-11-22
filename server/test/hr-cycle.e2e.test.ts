@@ -98,6 +98,12 @@ describe('сгорание переноса (carryOverMonths)', () => {
     expect(row.burns).toBe(10);
 
     expect((await t.http().get(`/api/v1/analytics/carry-over?year=${y}`).set(auth(emp))).status).toBe(403);
+
+    // XLSX реестра — той же аудитории, формой Excel с итогами
+    const x = await t.http().get(`/api/v1/reports/carry-over?year=${y}`).set(auth(hr)).buffer(true).parse(binary);
+    expect(x.status, String(x.body)).toBe(200);
+    expect(x.headers['content-type']).toMatch(/spreadsheetml/);
+    expect((await t.http().get(`/api/v1/reports/carry-over?year=${y}`).set(auth(emp))).status).toBe(403);
     await t.prisma.orgSettings.update({ where: { id: 1 }, data: { carryOverMonths: 12 } });
     await t.prisma.employee.delete({ where: { id: u.id } });
   });
