@@ -76,6 +76,11 @@ services:
       OIDC_LOGIN_CLAIM: ${OIDC_LOGIN_CLAIM:-preferred_username}
       OIDC_LABEL: ${OIDC_LABEL:-корпоративную учётную запись}
       LOCAL_LOGIN: ${LOCAL_LOGIN:-true}
+      # Интеграция с корпоративным порталом линейки «По Делу» (v1.4.2): SSO-вход по ?cp_sso=…
+      # и выгрузка согласованных отпусков в календарь портала; ключи выпускает администратор портала
+      CORP_PORTAL_URL: ${CORP_PORTAL_URL:-}
+      CORP_PORTAL_SSO_KEY: ${CORP_PORTAL_SSO_KEY:-}
+      CORP_PORTAL_VACATION_KEY: ${CORP_PORTAL_VACATION_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
