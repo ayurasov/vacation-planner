@@ -65,6 +65,8 @@ tags:
     description: 'Кампания планирования на год, утверждение графика отпусков, форма Т-7 (ТК РФ, ст. 123; v0.6.0)'
   - name: org
     description: 'Структура компании: импорт и экспорт в форматах «По Делу» — podelu.org-structure и podelu.employees (v1.1.0, ADR-018)'
+  - name: integrations
+    description: 'Интеграции линейки «По Делу»: корпоративный портал — SSO и выгрузка отпусков (v1.4.2)'
 
 paths:
   /auth/login:
@@ -642,6 +644,91 @@ paths:
         - { name: error, in: query, schema: { type: string } }
       responses:
         '302': { description: В приложение или на экран входа с кодом причины }
+
+  /auth/portal-sso:
+    post:
+      tags: [auth]
+      operationId: portalSso
+      summary: Вход по одноразовому SSO-токену корпоративного портала
+      description: >-
+        Переход из корпоративного портала линейки (?cp_sso=…): токен (60 секунд, одноразовый) проверяется
+        на портале ключом продукта, сотрудник ищется по логину без автосоздания — реестр ведёт кадровая
+        служба (как в OIDC-входе). Ответ и refresh-cookie — как у входа по паролю.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        '200':
+          description: Сессия создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403':
+          description: auth/forbidden — сотрудник не найден или уволен
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503':
+          description: auth/sso-unavailable — портал недоступен или SSO не настроен
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    x-rate-limit: 10 запросов в минуту с одного адреса
+
+  /integrations/corp-portal/status:
+    get:
+      tags: [integrations]
+      operationId: corpPortalStatus
+      summary: Интеграция с корпоративным порталом — настроены ли SSO и выгрузка отпусков
+      responses:
+        '200':
+          description: Состояние интеграции
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ssoConfigured, vacationSyncConfigured]
+                properties:
+                  ssoConfigured: { type: boolean }
+                  vacationSyncConfigured: { type: boolean }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /integrations/corp-portal/sync-vacations:
+    post:
+      tags: [integrations]
+      operationId: corpPortalSyncVacations
+      summary: Отправить согласованные отпуска в календарь корпоративного портала (администратор)
+      description: >-
+        Все заявки в статусе approved уходят одним запросом на портал (POST /api/integrations/v1/vacations,
+        ключ со скоупом calendar.write); идемпотентно по внешнему идентификатору vp-<id заявки>.
+      responses:
+        '200':
+          description: Счётчики отправки
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent, created, updated]
+                properties:
+                  sent: { type: integer }
+                  created: { type: integer }
+                  updated: { type: integer }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503':
+          description: integration/unavailable — портал недоступен или выгрузка не настроена
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /employees:
     get:

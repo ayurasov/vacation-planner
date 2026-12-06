@@ -46,6 +46,18 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
+  // Переход из корпоративного портала линейки (?cp_sso=…): одноразовый токен меняется на сессию.
+  // Недействителен/истёк — тихо остаёмся на обычном входе; параметр убирается из адреса в любом случае.
+  const rawSso = to.query.cp_sso;
+  const ssoToken = typeof rawSso === 'string' ? rawSso : Array.isArray(rawSso) ? rawSso[0] : undefined;
+  if (ssoToken) {
+    try {
+      await auth.loginPortalSso(ssoToken);
+    } catch {
+      /* токен отвергнут: продолжаем как гостя — restore()/логин-экран ниже */
+    }
+    return { path: to.path, query: { ...to.query, cp_sso: undefined }, replace: true };
+  }
   if (auth.loading) await auth.restore();
   if (!to.meta.public && !auth.isLoggedIn) return { path: '/login' };
   if (auth.mustChangePassword && to.path !== '/change-password' && !to.meta.public) return { path: '/change-password' };

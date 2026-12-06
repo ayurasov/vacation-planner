@@ -37,6 +37,14 @@ export const useAuthStore = defineStore('auth', {
       this.me = data.user;
     },
 
+    /** Вход по одноразовому токену корпоративного портала (?cp_sso=…, фаза 11): ответ как у входа по паролю. */
+    async loginPortalSso(token: string): Promise<void> {
+      const data = await api.post<{ accessToken: string; expiresAt: string; user: Me }>('/auth/portal-sso', { token });
+      setAccess(data.accessToken, data.expiresAt);
+      this.me = data.user;
+      this.loading = false;
+    },
+
     /** Сеанс потерян на сервере (onSessionLost): забыть токен и профиль без запроса к API. */
     drop(): void {
       setAccess(null);

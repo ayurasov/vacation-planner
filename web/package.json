@@ -1,6 +1,6 @@
 {
   "name": "vacation-planner-web",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "private": true,
   "description": "Планировщик отпусков — веб-клиент (Vue 3 + TypeScript + Vite)",
   "license": "UNLICENSED",

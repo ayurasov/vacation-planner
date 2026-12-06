@@ -1,6 +1,6 @@
 {
   "name": "vacation-planner-server",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "private": true,
   "description": "Планировщик отпусков — API-сервер (NestJS + Prisma + PostgreSQL)",
   "license": "UNLICENSED",

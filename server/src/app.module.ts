@@ -25,6 +25,7 @@ import { JobsModule } from './jobs/jobs.module';
 import { DelegationsModule } from './delegations/delegations.module';
 import { NoticesModule } from './notices/notices.module';
 import { PlanningModule } from './planning/planning.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { PlanningModule } from './planning/planning.module';
     AnalyticsModule,
     ImportsModule,
     EventsModule,
+    IntegrationsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: ProblemFilter },

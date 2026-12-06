@@ -8,9 +8,10 @@ import { LoginRateLimitGuard } from './rate-limit';
 import { LoginJournal } from './login-journal.service';
 import { LoginEventsController } from './login-events.controller';
 import { PrismaModule } from '../infra/prisma.module';
+import { IntegrationsModule } from '../integrations/integrations.module';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, IntegrationsModule],
   controllers: [AuthController, OidcController, LoginEventsController],
   providers: [AuthService, TokenService, JwtAuthGuard, LoginRateLimitGuard, LoginJournal],
   exports: [AuthService, TokenService, JwtAuthGuard, LoginJournal],

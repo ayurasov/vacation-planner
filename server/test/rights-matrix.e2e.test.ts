@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NEXT_YEAR, createTestApp, destroyTestApp, login, type TestApp } from './helpers';
 
 type Role = 'anon' | 'employee' | 'manager' | 'hr' | 'admin';
-type Expect = 'ok' | 401 | 403 | 404;
+type Expect = 'ok' | 401 | 403 | 404 | 503;
 type Matrix = Record<Role, Expect>;
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
@@ -101,6 +101,8 @@ const CASES: Case[] = [
   { op: 'getSsoConfig', what: 'настройки единого входа', expect: PUBLIC, run: (as) => as('get', '/auth/oidc/config') },
   { op: 'startSso', what: 'единый вход не настроен', expect: PUBLIC, run: (as) => as('get', '/auth/oidc/start') },
   { op: 'ssoCallback', what: 'возврат без состояния', expect: PUBLIC, run: (as) => as('get', '/auth/oidc/callback?code=x&state=y') },
+  // Интеграция с порталом в тестах не настроена: права публичные, ответ — 503 auth/sso-unavailable
+  { op: 'portalSso', what: 'вход по токену портала без настройки интеграции', expect: { anon: 503, employee: 503, manager: 503, hr: 503, admin: 503 }, run: (as) => as('post', '/auth/portal-sso', { token: 'cp-unconfigured' }) },
 
   // ── Аудит
   { op: 'listLoginEvents', what: 'журнал входов', expect: HR, run: (as) => as('get', '/login-events') },
@@ -271,6 +273,11 @@ const CASES: Case[] = [
   { op: 'getTeamToday', what: 'чужой отдел', expect: HR, run: (as, f) => as('get', `/analytics/team?dept=${encodeURIComponent(f.otherDept)}`) },
   { op: 'suggestVacationDates', what: 'для себя', expect: ALL, run: (as) => as('get', '/analytics/suggestions?days=7') },
   { op: 'suggestVacationDates', what: 'для чужого сотрудника', expect: HR, run: (as, f) => as('get', `/analytics/suggestions?days=7&employee=${f.ids.other}`) },
+
+  // ── Интеграция с корпоративным порталом линейки (v1.4.2)
+  { op: 'corpPortalStatus', what: 'состояние интеграции', expect: ALL, run: (as) => as('get', '/integrations/corp-portal/status') },
+  // Выгрузка не настроена: права проверены (админ), затем 503 integration/unavailable
+  { op: 'corpPortalSyncVacations', what: 'выгрузка отпусков без настройки интеграции', expect: { anon: 401, employee: 403, manager: 403, hr: 403, admin: 503 }, run: (as) => as('post', '/integrations/corp-portal/sync-vacations') },
 ];
 
 function password(f: Fixture, role: Role): string {

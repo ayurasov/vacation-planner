@@ -6,6 +6,8 @@ import { AllowedBeforePasswordChange, CurrentUser, Public } from './guards';
 import { LoginRateLimitGuard } from './rate-limit';
 import { AuthService } from './auth.service';
 import { clientInfo } from './client-info';
+import { CorpPortalService } from '../integrations/corp-portal.service';
+import { ProblemException } from '../infra/problems';
 import type { AccessClaims } from './token.service';
 
 export class LoginDto {
@@ -14,6 +16,12 @@ export class LoginDto {
 
   @IsString() @IsNotEmpty() @MaxLength(128)
     password!: string;
+}
+
+/** Одноразовый токен корпоративного портала (?cp_sso=…, 60 секунд). */
+export class PortalSsoDto {
+  @IsString() @IsNotEmpty() @MaxLength(512)
+    token!: string;
 }
 
 export class PreferencesDto {
@@ -44,7 +52,10 @@ export function setRefreshCookie(res: Response, token: string, expiresAt: Date):
 @ApiTags('auth')
 @Controller('api/v1/auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly corpPortal: CorpPortalService,
+  ) {}
 
   @Public()
   @UseGuards(LoginRateLimitGuard)
@@ -53,6 +64,35 @@ export class AuthController {
   @ApiOperation({ operationId: 'login', summary: 'Вход по логину и паролю' })
   async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const result = await this.auth.login(dto.login, dto.password, clientInfo(req));
+    setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt);
+    return {
+      accessToken: result.accessToken,
+      expiresAt: result.expiresAt.toISOString(),
+      user: this.toMe(result.user, await this.auth.canApprove(result.user.id)),
+    };
+  }
+
+  /**
+   * Вход по одноразовому токену корпоративного портала линейки (?cp_sso=…, фаза 11):
+   * токен проверяется на портале ключом продукта, сотрудник ищется по логину без
+   * автосоздания — реестр сотрудников ведёт кадровая служба (как в OIDC-входе).
+   */
+  @Public()
+  @UseGuards(LoginRateLimitGuard)
+  @Post('portal-sso')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'portalSso', summary: 'Вход по SSO-токену корпоративного портала' })
+  async portalSso(@Body() dto: PortalSsoDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    let identity: Awaited<ReturnType<CorpPortalService['validateSsoToken']>>;
+    try {
+      identity = await this.corpPortal.validateSsoToken(dto.token);
+    } catch (e) {
+      throw new ProblemException('auth/sso-unavailable', (e as Error).message);
+    }
+    const result = identity ? await this.auth.loginByLogin(identity.login, clientInfo(req)) : null;
+    if (!result) {
+      throw new ProblemException('auth/forbidden', 'Сотрудник не найден или уволен — обратитесь в кадровую службу');
+    }
     setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt);
     return {
       accessToken: result.accessToken,
